@@ -8,6 +8,7 @@ import { createClient } from '@supabase/supabase-js';
 import CyberTimer from '@/components/CyberTimer';
 import CyberTimeAttack from '@/components/CyberTimeAttack';
 import IsbnBarcodeScanner from '@/components/IsbnBarcodeScanner';
+import VideoArchiveAdmin from '@/components/VideoArchiveAdmin';
 import { SCHEDULE_CATEGORY_MAP, scheduleCategoryFromInput, scheduleCategorySetting, type ScheduleCategoryId } from '@/constants/schedule';
 import { SUBJECT_CODES, SUBJECT_CONFIG, SUBJECT_MAP, isSubjectCode, subjectCodeFromInput, subjectLabel, subjectSetting, type SubjectCode } from '@/constants/subjects';
 export type { ScheduleCategoryId };
@@ -1274,7 +1275,8 @@ export type ActiveTab =
   | 'schedule_planner'
   | 'materials'
   | 'logs'
-  | 'progress';
+  | 'progress'
+  | 'video_archive';
 
 export interface CsvRowError {
   rowNumber: number;
@@ -8575,6 +8577,7 @@ function SkeletonLoader() {
               ...(currentUser.role === 'admin' ? [{ id: 'pending_delete', label: 'データを消す生徒', icon: '🗑️' }] : []),
               ...(currentUser.role === 'admin' ? [{ id: 'teachers', label: '所属教師・管理者一覧', icon: '👨‍🏫' }] : []),
               { id: 'materials', label: '教材マスタ', icon: '📚' },
+              { id: 'video_archive', label: '授業動画管理', icon: '🎬' },
               { id: 'progress', label: '教室別・生徒学習進捗', icon: '🏫' },
               { id: 'logs', label: '生徒別 学習ログ詳細', icon: '📊' },
             ].map((item) => (
@@ -8658,6 +8661,7 @@ function SkeletonLoader() {
               {activeTab === 'pending_delete' && 'データを消す生徒'}
               {activeTab === 'student_detail' && `生徒個人カルテ & 科目別成長チャート (${selectedStudent?.name || '未選択'})`}
               {activeTab === 'materials' && '教材マスタ'}
+              {activeTab === 'video_archive' && '授業動画管理'}
               {activeTab === 'progress' && '教室別・生徒学習進捗'}
               {activeTab === 'logs' && '生徒別 学習ログ詳細'}
             </h2>
@@ -9305,6 +9309,15 @@ function SkeletonLoader() {
                   </table>
                 </div>
               </div>
+            )}
+
+            {activeTab === 'video_archive' && (
+              <VideoArchiveAdmin
+                getAccessToken={async () => {
+                  const session = await supabase.auth.getSession();
+                  return session.data.session?.access_token || '';
+                }}
+              />
             )}
 
             {/* TAB 5. 教材マスタ (各教科テーマカラー対応) */}
