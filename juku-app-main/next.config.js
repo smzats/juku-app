@@ -18,6 +18,7 @@ const securityHeaders = [
       "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.openbd.jp https://www.googleapis.com",
       "media-src 'self' blob:",
       "worker-src 'self' blob:",
+      "frame-src https://player.vimeo.com",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",

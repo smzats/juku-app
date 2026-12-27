@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireStaff, textValue } from '@/lib/adminVideoAuth';
+import { buildGradeOptions, gradesMatch, resolveGradeOption } from '@/lib/videoCsv';
 
 export const runtime = 'nodejs';
 
@@ -13,7 +14,11 @@ function playlistPayload(body: Record<string, unknown>, partial: boolean) {
   const branchId = textValue(body.branch_id);
   const grade = textValue(body.grade);
   const sortOrder = body.sort_order == null || body.sort_order === '' ? 0 : Number(body.sort_order);
-  const isActive = body.is_active === false || body.is_active === 'false' ? false : true;
+  const isActive = body.is_active === false || body.is_active === 'false' || body.is_active === 0 || body.is_active === '0'
+    ? false
+    : body.is_active === true || body.is_active === 'true' || body.is_active === 1 || body.is_active === '1' || !partial
+      ? true
+      : null;
   if (!partial || body.course_code != null) {
     if (!courseCode) return { error: '講座コードを入力してください。' };
   }
@@ -32,7 +37,8 @@ function playlistPayload(body: Record<string, unknown>, partial: boolean) {
   if (!partial || body.grade != null) {
     if (!grade) return { error: '学年を入力してください。' };
   }
-  if (!Number.isInteger(sortOrder)) return { error: '表示順は整数で入力してください。' };
+  if ((!partial || body.sort_order != null) && !Number.isInteger(sortOrder)) return { error: '表示順は整数で入力してください。' };
+  if (partial && body.is_active != null && isActive == null) return { error: '公開状態を正しく指定してください。' };
   return {
     row: {
       ...(courseCode ? { course_code: courseCode } : {}),
@@ -41,8 +47,8 @@ function playlistPayload(body: Record<string, unknown>, partial: boolean) {
       ...(TERMS.has(term) ? { term } : {}),
       ...(branchId ? { branch_id: branchId } : {}),
       ...(grade ? { grade } : {}),
-      sort_order: sortOrder,
-      is_active: isActive,
+      ...(!partial || body.sort_order != null ? { sort_order: sortOrder } : {}),
+      ...(isActive != null ? { is_active: isActive } : {}),
     },
   };
 }
@@ -60,11 +66,24 @@ export async function GET(request: Request) {
   if (fiscalYear) query = query.eq('fiscal_year', Number(fiscalYear));
   if (term) query = query.eq('term', term);
   if (branchId) query = query.eq('branch_id', branchId);
-  if (grade) query = query.eq('grade', grade);
   if (active === 'true' || active === 'false') query = query.eq('is_active', active === 'true');
   const result = await query;
   if (result.error) return NextResponse.json({ error: result.error.message }, { status: 500 });
-  return NextResponse.json({ playlists: result.data || [] });
+  const playlists = ((result.data || []) as { grade?: string | null }[]).filter((playlist) => !grade || gradesMatch(textValue(playlist.grade), grade));
+  return NextResponse.json({ playlists });
+}
+
+async function canonicalGrade(admin: { from: (table: string) => any }, grade: string) {
+  const students = await admin.from('students').select('grade');
+  const playlists = await admin.from('video_playlists').select('grade');
+  if (students.error || playlists.error) return { error: students.error?.message || playlists.error?.message || '学年を確認できませんでした。' };
+  const options = buildGradeOptions(
+    ((students.data || []) as { grade?: string | null }[]).map((row) => textValue(row.grade)),
+    ((playlists.data || []) as { grade?: string | null }[]).map((row) => textValue(row.grade)),
+  );
+  const resolved = resolveGradeOption(grade, options);
+  if (!resolved) return { error: '学年は一覧から選択してください。' };
+  return { grade: resolved };
 }
 
 export async function POST(request: Request) {
@@ -96,6 +115,9 @@ export async function POST(request: Request) {
 
   const parsed = playlistPayload(body, false);
   if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const grade = await canonicalGrade(auth.admin, textValue(parsed.row.grade));
+  if ('error' in grade) return NextResponse.json({ error: grade.error }, { status: 400 });
+  parsed.row.grade = grade.grade;
   const inserted = await auth.admin.from('video_playlists').insert(parsed.row).select('*').limit(1);
   if (inserted.error) {
     const duplicate = inserted.error.code === '23505' || /duplicate|unique/i.test(inserted.error.message);
@@ -117,6 +139,11 @@ export async function PATCH(request: Request) {
   if (!id) return NextResponse.json({ error: '講座が指定されていません。' }, { status: 400 });
   const parsed = playlistPayload(body, true);
   if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  if (parsed.row.grade) {
+    const grade = await canonicalGrade(auth.admin, textValue(parsed.row.grade));
+    if ('error' in grade) return NextResponse.json({ error: grade.error }, { status: 400 });
+    parsed.row.grade = grade.grade;
+  }
   const updated = await auth.admin.from('video_playlists').update(parsed.row).eq('id', id).select('*').limit(1);
   if (updated.error) {
     const duplicate = updated.error.code === '23505' || /duplicate|unique/i.test(updated.error.message);

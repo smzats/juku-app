@@ -9,6 +9,7 @@ import CyberTimer from '@/components/CyberTimer';
 import CyberTimeAttack from '@/components/CyberTimeAttack';
 import IsbnBarcodeScanner from '@/components/IsbnBarcodeScanner';
 import VideoArchiveAdmin from '@/components/VideoArchiveAdmin';
+import StudentVideoArchive from '@/components/StudentVideoArchive';
 import { SCHEDULE_CATEGORY_MAP, scheduleCategoryFromInput, scheduleCategorySetting, type ScheduleCategoryId } from '@/constants/schedule';
 import { SUBJECT_CODES, SUBJECT_CONFIG, SUBJECT_MAP, isSubjectCode, subjectCodeFromInput, subjectLabel, subjectSetting, type SubjectCode } from '@/constants/subjects';
 export type { ScheduleCategoryId };
@@ -3090,7 +3091,7 @@ function HourCategoryGrid({
           <div key={day.id} className={`flex h-full min-h-0 min-w-0 flex-col ${day.id === 'mon' ? '' : 'border-l border-slate-300'}`}>
             <div className="shrink-0 border-b border-slate-300 bg-slate-50 text-center text-[10px] font-black leading-[1.125rem] text-slate-700">
               {day.label}
-            </div>
+          </div>
             <div className="relative min-h-0 flex-1 flex flex-col">
               {DAY_VIEW_HOURS.map((hour) => {
                 const hourLabel = String(hour).padStart(2, '0');
@@ -3143,7 +3144,7 @@ function HourCategoryGrid({
                 const timeLabel = formatScheduleRange(slot);
                 const name = slotDisplayName(slot);
                 return (
-                  <button
+          <button 
                     key={slot.id}
                     type="button"
                     title={`${timeLabel} ${name}`}
@@ -3160,13 +3161,13 @@ function HourCategoryGrid({
                   >
                     <span className="block break-all text-[7px] font-black text-slate-800">{timeLabel}</span>
                     <span className="block truncate text-[7px] font-black" style={{ color: categoryMeta(slot.category).color }}>{name}</span>
-                  </button>
+          </button>
                 );
               })}
-            </div>
+        </div>
             <div className="flex h-3 shrink-0 items-start bg-slate-50">
               {day.id === 'mon' && <span className="w-5 pr-0.5 text-right text-[8px] font-mono font-bold leading-none text-slate-400">25</span>}
-            </div>
+          </div>
           </div>
         ))}
       </div>
@@ -3305,7 +3306,7 @@ function WeeklyTimetable({
           {WEEKDAYS.map((day) => (
             <div key={day.id} className="p-2 text-center text-sm font-black text-slate-800 border-l border-slate-100">
               {day.label}
-            </div>
+        </div>
           ))}
         </div>
         <div className="grid" style={{ gridTemplateColumns: '72px repeat(7, minmax(110px, 1fr))' }}>
@@ -3427,7 +3428,7 @@ function DayTimetable({
             </button>
           )];
         })}
-      </div>
+        </div>
     </div>
   );
 }
@@ -3455,7 +3456,7 @@ function StudyMinuteChips({
           {minutes}分
         </button>
       ))}
-    </div>
+        </div>
   );
 }
 
@@ -3495,7 +3496,7 @@ function WeekRankThumb({
   const [imageFailed, setImageFailed] = useState(false);
   const showImage = Boolean(rank.src) && imageReady && !imageFailed;
   return (
-    <button
+        <button
       type="button"
       onClick={(event) => {
         event.stopPropagation();
@@ -3518,7 +3519,7 @@ function WeekRankThumb({
           onError={() => setImageFailed(true)}
         />
       )}
-    </button>
+        </button>
   );
 }
 
@@ -3651,7 +3652,7 @@ function LearningTrailFrame({
             </p>
           ) : null}
         </div>
-      </div>
+        </div>
       <p className="text-amber-300 text-sm font-bold text-center mt-2">タイトル：{title}</p>
     </article>
   );
@@ -3806,7 +3807,7 @@ function LearningTrailCelebration({
         className="absolute right-4 top-4 z-10 flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-white/15 text-xl leading-none"
       >
         {soundOn ? '🔊' : '🔇'}
-      </button>
+          </button>
       <div className="w-full max-w-md text-center">
         <p className="text-xl font-black text-white sm:text-2xl">🎉 新しい画像をゲットしたよ！</p>
         <div className="mx-auto mt-5 aspect-[3/4] w-[min(88vw,380px)] bg-[#f6f1e4] p-3 shadow-2xl">
@@ -3887,7 +3888,7 @@ function LearningTrailAlbum({
             card={owned.get(stage.key) ?? null}
           />
         ))}
-      </div>
+    </div>
       {showing && (
         <LearningTrailCelebration
           key={showing.stageKey}
@@ -3968,7 +3969,7 @@ function StudyTimeRangeFields({
             ))}
           </select>
         </label>
-      </div>
+        </div>
       <div className="rounded-xl bg-sky-50 px-3 py-2 text-sm font-black text-sky-800">
         {totalLabel} {total}分
       </div>
@@ -4153,7 +4154,7 @@ function StudyMaterialStack({
         <div className="text-[11px] font-bold text-slate-400">{heading}</div>
         <div className="text-2xl font-black text-slate-900 mt-1">{formatStudyDuration(totalMinutes)}</div>
         <div className="text-[11px] font-bold text-slate-400 mt-1">{rangeLabel}</div>
-      </div>
+          </div>
       {subjects.length === 0 ? (
         <p className="text-xs font-bold text-slate-400">この期間の記録はまだありません。</p>
       ) : subjects.map((item) => {
@@ -4245,7 +4246,7 @@ function MeetingWeekBoard({
             <div key={dateKey} className="min-h-0 flex flex-col rounded-2xl border border-slate-200 bg-white overflow-hidden">
               <div className="shrink-0 text-center text-[10px] font-black py-1 bg-slate-50 text-slate-700 border-b border-slate-100">
                 {dayLabel} {Number(month)}/{Number(day)}
-              </div>
+            </div>
               <div className="flex-1 min-h-0 flex flex-col">
                 {DAY_VIEW_HOURS.map((hour) => {
                   const studies = studentLogs.flatMap((log) => {
@@ -4285,9 +4286,9 @@ function MeetingWeekBoard({
                     />
                   );
                 })}
-              </div>
+          </div>
               <div className="shrink-0 h-3 text-[8px] font-mono font-bold text-slate-400 pl-1 leading-none">25:00</div>
-            </div>
+        </div>
           );
         })}
       </div>
@@ -4367,8 +4368,8 @@ function MaterialAchievementFields({
           className="shrink-0 rounded-xl bg-sky-600 px-3 py-1.5 text-[11px] font-black text-white cursor-pointer"
         >
           更新
-        </button>
-      </div>
+          </button>
+        </div>
       {emojis.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {emojis.map((emoji, index) => (
@@ -4382,7 +4383,7 @@ function MaterialAchievementFields({
               {emoji}
             </button>
           ))}
-        </div>
+      </div>
       )}
       <div className="flex flex-wrap gap-1">
         {ACHIEVEMENT_EMOJIS.map((emoji) => (
@@ -5348,7 +5349,9 @@ export default function Page() {
           };
       writeAppSession(signedIn);
       setCurrentUser(signedIn);
-      setActiveTab(role === 'student' ? 'schedule_planner' : 'dashboard');
+      const returnToVideos = typeof window !== 'undefined' && window.sessionStorage.getItem('juku_student_video_return') === 'video_archive';
+      if (returnToVideos) window.sessionStorage.removeItem('juku_student_video_return');
+      setActiveTab(role === 'student' ? (returnToVideos ? 'video_archive' : 'schedule_planner') : 'dashboard');
     }).catch(() => {
       if (active) setConnectionError('通信エラーが発生しました');
     }).finally(() => {
@@ -6052,14 +6055,14 @@ export default function Page() {
     } finally {
       clearStoredLoginSession();
       window.localStorage.removeItem(USER_ROLE_CACHE_KEY);
-      setCurrentUser(null);
+    setCurrentUser(null);
       setLogs([]);
       setMessages([]);
       setWeekPlans({});
       setWeekCramMinutes({});
       setWeekPlansResolved(false);
       loadedWeekPlanUser.current = '';
-      setLoginInputId('');
+    setLoginInputId('');
       setLoginPassword('');
       setLoginPasswordVisible(false);
       window.location.assign('/login');
@@ -7632,10 +7635,10 @@ export default function Page() {
     const allocateDisplayOrder = createDisplayOrderAllocator(materials);
     const saved = mergeMaterialRecord(existing, {
       id: explicit?.id || `mat_${Date.now()}`,
-      title: newMaterialForm.title.trim(),
+        title: newMaterialForm.title.trim(),
       subject,
       description: newMaterialForm.description,
-      difficulty: newMaterialForm.difficulty,
+        difficulty: newMaterialForm.difficulty,
       created_by: creatorId,
       overwriteBlanks,
       display_order: allocateDisplayOrder(subject, existing),
@@ -7823,7 +7826,7 @@ export default function Page() {
             setMaterialCsvParsedPreview(parsedRows);
             setMaterialCsvStatusMessage({ type: 'success', text: `${parsedRows.length} 件の教材を登録可能です。` });
           }
-        } catch (err: any) {
+    } catch (err: any) {
           setMaterialCsvStatusMessage({ type: 'error', text: err.message || 'CSV解析エラー' });
         } finally {
           setMaterialCsvUploading(false);
@@ -7919,14 +7922,14 @@ export default function Page() {
     const payload: StudyLog = {
       id: `log_${Date.now()}`,
       user_id: userId,
-      material_id: newLogForm.material_id.trim(),
-      score: Number(newLogForm.score),
-      max_score: Number(newLogForm.max_score),
-      time_spent_minutes: Number(newLogForm.time_spent_minutes),
-      is_mission_completed: newLogForm.is_mission_completed,
+        material_id: newLogForm.material_id.trim(),
+        score: Number(newLogForm.score),
+        max_score: Number(newLogForm.max_score),
+        time_spent_minutes: Number(newLogForm.time_spent_minutes),
+        is_mission_completed: newLogForm.is_mission_completed,
       comment: newLogForm.comment.trim() || undefined,
-      created_at: new Date().toISOString(),
-    };
+        created_at: new Date().toISOString(),
+      };
 
     try {
       const subject = materials.find((item) => item.id === payload.material_id)?.subject || newLogForm.subject || '';
@@ -8454,7 +8457,7 @@ function SkeletonLoader() {
             <div>
               <label className="block text-slate-600 mb-1.5">パスワード <span className="text-red-500">*</span></label>
               <div className="flex gap-2">
-                <input
+              <input
                   type={loginPasswordVisible ? 'text' : 'password'}
                   required
                   value={loginPassword}
@@ -8515,6 +8518,7 @@ function SkeletonLoader() {
     { id: 'dashboard', label: 'ログ・集計', icon: '📊' },
     { id: 'materials', label: 'マイ教材', icon: '📚' },
     { id: 'logs', label: '週スケジュール登録', icon: '🗓️' },
+    { id: 'video_archive', label: '授業動画', icon: '🎬' },
   ];
 
   function renderAdminScreen(currentUser: User) {
@@ -8566,8 +8570,8 @@ function SkeletonLoader() {
                 STUDENT-FIRST ENGINE
               </span>
             </div>
+            </div>
           </div>
-        </div>
 
           <nav className="flex-1 min-h-0 overflow-y-auto px-5 pb-4 space-y-1.5">
             {[
@@ -8652,7 +8656,7 @@ function SkeletonLoader() {
       <main className="flex-1 p-8 overflow-y-auto">
         <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8 bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm">
 
-<div>
+          <div>
             <h2 className="text-xl font-black text-slate-900 tracking-tight">
               {activeTab === 'dashboard' && 'Y Log 統合ダッシュボード'}
               {activeTab === 'schedule_planner' && '全体スケジュールの設定'}
@@ -8745,7 +8749,7 @@ function SkeletonLoader() {
                   </div>
                 </div>
 
-                <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm space-y-4">
+                  <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm space-y-4">
                   <h3 className="text-sm font-extrabold text-slate-900">校舎別の学年別登録生徒数</h3>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
@@ -8773,16 +8777,16 @@ function SkeletonLoader() {
                       </tbody>
                     </table>
                   </div>
-                </div>
+                  </div>
 
-                <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm space-y-4">
+                  <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm space-y-4">
                   <h3 className="text-sm font-extrabold text-slate-900">科目別の登録教材数</h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
                     {dashboardMaterialCounts.map((item) => (
                       <div key={item.code} className="rounded-2xl border p-4" style={{ backgroundColor: item.bgColor, borderColor: item.color }}>
                         <div className="text-sm font-black" style={{ color: item.color }}>{item.label}</div>
                         <div className="mt-2 text-2xl font-black text-slate-900">全体用 {item.master} <span className="text-xs font-bold text-slate-500">冊</span></div>
-                      </div>
+                    </div>
                     ))}
                   </div>
                 </div>
@@ -8803,20 +8807,20 @@ function SkeletonLoader() {
                     <h3 className="text-sm font-extrabold text-slate-900">全体ひな形</h3>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                       {STAFF_SCHEDULE_TEMPLATES.map((template) => (
-                        <button
+                      <button
                           key={template.id}
                           type="button"
                           onClick={() => handleSelectStaffTemplate(template.id)}
                           className={`p-4 rounded-2xl border text-left text-xs font-extrabold cursor-pointer ${
                             selectedStaffTemplateId === template.id
                               ? 'bg-sky-50 border-sky-500 ring-2 ring-sky-500/20'
-                              : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
+                            : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
                           {template.name}
-                        </button>
-                      ))}
-                    </div>
+                      </button>
+                    ))}
+                  </div>
                     <div className="text-right">
                       <button
                         type="button"
@@ -8825,9 +8829,9 @@ function SkeletonLoader() {
                       >
                         このひな形を保存
                       </button>
-                    </div>
+                </div>
                   </div>
-                
+
 
                 <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -8850,10 +8854,10 @@ function SkeletonLoader() {
                           style={{ backgroundColor: setting.bgColor, borderColor: setting.color, color: setting.color }}
                         >
                           {setting.label}
-                        </span>
+                              </span>
                       );
                     })}
-                  </div>
+                            </div>
                   <div className="md:hidden grid grid-cols-7 gap-1">
                     {WEEKDAYS.map((day) => (
                       <button
@@ -8867,14 +8871,14 @@ function SkeletonLoader() {
                         {day.label}
                       </button>
                     ))}
-                  </div>
+                          </div>
                   <div className="md:hidden">
                     <DayTimetable day={scheduleFocusDay} slots={scheduleSlots} onAddAt={openSlotDraft} onEdit={openSlotEditor} />
-                  </div>
+                          </div>
                   <div className="hidden md:block">
                     <WeeklyTimetable slots={scheduleSlots} onAddAt={openSlotDraft} onEdit={openSlotEditor} />
+                        </div>
                   </div>
-                </div>
 
                 {slotDraft && (
                   <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 z-50">
@@ -8886,15 +8890,15 @@ function SkeletonLoader() {
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-bold">
                         <label className="space-y-1">
                           <span className="text-slate-500">曜日</span>
-                          <select
+                        <select
                             value={slotDraft.day}
                             onChange={(e) => setSlotDraft({ ...slotDraft, day: e.target.value as WeekdayId })}
-                            className="w-full bg-white border border-slate-200 p-2.5 rounded-xl cursor-pointer"
-                          >
+                          className="w-full bg-white border border-slate-200 p-2.5 rounded-xl cursor-pointer"
+                        >
                             {WEEKDAYS.map((day) => (
                               <option key={day.id} value={day.id}>{day.label}</option>
-                            ))}
-                          </select>
+                          ))}
+                        </select>
                         </label>
                         <label className="space-y-1">
                           <span className="text-slate-500">カテゴリ</span>
@@ -8960,12 +8964,12 @@ function SkeletonLoader() {
                         </label>
                         <label className="space-y-1 sm:col-span-2">
                           <span className="text-slate-500">内容</span>
-                          <input
-                            type="text"
+                        <input
+                          type="text"
                             value={slotDraft.title}
                             onChange={(e) => setSlotDraft({ ...slotDraft, title: e.target.value })}
-                            className="w-full bg-white border border-slate-200 p-2.5 rounded-xl"
-                          />
+                          className="w-full bg-white border border-slate-200 p-2.5 rounded-xl"
+                        />
                         </label>
                       </div>
                       <p className="rounded-xl bg-sky-50 px-3 py-2 text-sm font-black text-sky-800">
@@ -8979,10 +8983,10 @@ function SkeletonLoader() {
                         ) : <span />}
                         <button type="submit" className="px-5 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-extrabold cursor-pointer">
                           保存
-                        </button>
-                      </div>
-                    </form>
-                  </div>
+                      </button>
+                    </div>
+                  </form>
+                </div>
                 )}
               </div>
             )}
@@ -9004,9 +9008,9 @@ function SkeletonLoader() {
                       </>
                     )}
                     <button onClick={() => { setNewUserForm(blankUserForm('student')); setIsUserModalOpen(true); }} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-extrabold shadow-md cursor-pointer">
-                      ＋ 新規生徒を個別登録
-                    </button>
-                  </div>
+                    ＋ 新規生徒を個別登録
+                  </button>
+                </div>
                 </div>
 
                 <form className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 space-y-3 shadow-md" onSubmit={(e) => e.preventDefault()}>
@@ -9121,15 +9125,15 @@ function SkeletonLoader() {
                               ) : (
                                 <p className="text-[11px] font-bold text-slate-500">他校舎の生徒のため閲覧のみ可能です</p>
                               )}
-                              <button
-                                onClick={() => {
-                                  setSelectedStudentId(student.id);
-                                  setActiveTab('student_detail');
-                                }}
+                            <button
+                              onClick={() => {
+                                setSelectedStudentId(student.id);
+                                setActiveTab('student_detail');
+                              }}
                                 className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-extrabold shadow-sm active:scale-95 cursor-pointer whitespace-nowrap"
-                              >
-                                個人成長カルテを開く ➔
-                              </button>
+                            >
+                              個人成長カルテを開く ➔
+                            </button>
                             </div>
                           </td>
                           {STUDENT_LIST_COLUMNS.map((column) => (
@@ -9265,9 +9269,9 @@ function SkeletonLoader() {
                               </li>
                             ))}
                           </ul>
-                        </div>
+                          </div>
                       ))}
-                    </div>
+                        </div>
                   )}
                 </div>
 
@@ -9313,6 +9317,8 @@ function SkeletonLoader() {
 
             {activeTab === 'video_archive' && (
               <VideoArchiveAdmin
+                role={currentUser.role === 'teacher' ? 'teacher' : 'admin'}
+                staffBranchId={currentUser.classroom || ''}
                 getAccessToken={async () => {
                   const session = await supabase.auth.getSession();
                   return session.data.session?.access_token || '';
@@ -9339,9 +9345,9 @@ function SkeletonLoader() {
 
                 <div className="flex flex-wrap items-center gap-3">
                   <label className="text-xs font-extrabold text-slate-600">教科別並び替え</label>
-                  <select
-                    value={subjectFilter}
-                    onChange={(e) => setSubjectFilter(e.target.value)}
+                    <select
+                      value={subjectFilter}
+                      onChange={(e) => setSubjectFilter(e.target.value)}
                     className="bg-white border border-slate-300 text-xs font-bold text-slate-800 rounded-xl px-3 py-2.5 focus:outline-none cursor-pointer"
                     style={subjectFilter ? { color: subjectSetting(subjectFilter).color, backgroundColor: subjectSetting(subjectFilter).bgColor, borderColor: subjectSetting(subjectFilter).color } : undefined}
                   >
@@ -9350,7 +9356,7 @@ function SkeletonLoader() {
                       const setting = SUBJECT_CONFIG[subjectKey] ?? SUBJECT_CONFIG.other;
                       return <option key={subjectKey} value={subjectKey}>{setting.label}</option>;
                     })}
-                  </select>
+                    </select>
                 </div>
 
                 <div className="overflow-x-auto border border-slate-200 rounded-2xl">
@@ -9365,13 +9371,13 @@ function SkeletonLoader() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {filteredMaterials.map((m) => {
+                  {filteredMaterials.map((m) => {
                         const siblings = materialsForSubject(materials, m.subject);
                         const siblingIndex = siblings.findIndex((item) => item.id === m.id);
                         const usage = materialStudyStats.get(m.id);
                         const studentCount = usage?.students.size ?? 0;
                         const totalMinutes = Math.round(usage?.minutes ?? 0);
-                        return (
+                    return (
                           <tr key={m.id} className="hover:bg-slate-50 align-middle">
                             <td className="p-3">
                               <div className="flex items-center gap-1">
@@ -9416,8 +9422,8 @@ function SkeletonLoader() {
                                 {m.description ? <span>{m.description}</span> : null}
                                 <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-black text-slate-700 whitespace-nowrap">
                                   👥 {studentCount}名 / ⏱️ {totalMinutes}分
-                                </span>
-                              </div>
+                            </span>
+                          </div>
                             </td>
                             <td className="p-3">
                               <div className="flex gap-2">
@@ -9426,12 +9432,12 @@ function SkeletonLoader() {
                                 </button>
                                 <button onClick={() => handleDeleteMaterial(m)} className="px-3 py-2 bg-white hover:bg-red-50 text-red-700 font-bold text-xs rounded-xl border border-red-200 cursor-pointer">
                                   🗑️ 削除
-                                </button>
-                              </div>
+                          </button>
+                        </div>
                             </td>
                           </tr>
-                        );
-                      })}
+                    );
+                  })}
                     </tbody>
                   </table>
                 </div>
@@ -9584,7 +9590,7 @@ function SkeletonLoader() {
 
             {activeTab === 'logs' && (
               <div className="space-y-4">
-                <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm space-y-4">
+              <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm space-y-4">
                   <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
                     <div className="flex-1 space-y-2">
                       <label className="block text-xs font-black text-slate-500">対象生徒の選択</label>
@@ -9608,7 +9614,7 @@ function SkeletonLoader() {
                           <option key={student.id} value={student.id}>{student.name} / {student.id}</option>
                         ))}
                       </select>
-                    </div>
+                </div>
                     <button onClick={() => setIsLogModalOpen(true)} className="px-4 py-3 bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold rounded-2xl shadow-md cursor-pointer shrink-0">
                       ＋ 学習記録を追加
                     </button>
@@ -9749,10 +9755,10 @@ function SkeletonLoader() {
                 >
                   <option value="student">生徒 (student)</option>
                   {currentUser.role === 'admin' && (
-                    <option value="teacher">講師 (teacher)</option>
+                  <option value="teacher">講師 (teacher)</option>
                   )}
                   {currentUser.role === 'admin' && (
-                    <option value="admin">管理者 (admin)</option>
+                  <option value="admin">管理者 (admin)</option>
                   )}
                 </select>
               </div>
@@ -10423,7 +10429,7 @@ function SkeletonLoader() {
                 ログアウト
               </button>
             </div>
-            <section className="bg-white rounded-2xl border border-amber-200 shadow-sm overflow-hidden">
+            <section className={`bg-white rounded-2xl border border-amber-200 shadow-sm overflow-hidden ${activeTab === 'video_archive' ? 'hidden' : ''}`}>
               <button
                 type="button"
                 onClick={() => {
@@ -10472,14 +10478,14 @@ function SkeletonLoader() {
                 </div>
               )}
             </section>
-            <div className={`bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm flex items-center gap-3 ${activeTab === 'schedule_planner' ? 'hidden' : ''}`}>
+            <div className={`bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm flex items-center gap-3 ${activeTab === 'schedule_planner' || activeTab === 'video_archive' ? 'hidden' : ''}`}>
               <img src="/logo.png" alt="Y Log" className="w-10 h-10 object-contain" />
               <div className="min-w-0 flex-1">
                 <div className="font-black text-slate-900 truncate">{currentUser.name}</div>
                 <div className="text-[11px] font-bold text-slate-400">連続 {studyStreakDays} 日</div>
               </div>
             </div>
-            <nav className="hidden md:grid grid-cols-4 gap-2">
+            <nav className="hidden md:grid grid-cols-5 gap-2">
               {studentNav.map((item) => (
                 <button
                   key={item.id}
@@ -10962,7 +10968,14 @@ function SkeletonLoader() {
               </div>
             )}
 
-            
+            {activeTab === 'video_archive' && (
+              <StudentVideoArchive
+                getAccessToken={async () => {
+                  const session = await supabase.auth.getSession();
+                  return session.data.session?.access_token || '';
+                }}
+              />
+            )}
 
             {/* TAB 3. 生徒一覧 */}
             
@@ -11396,7 +11409,7 @@ function SkeletonLoader() {
       )}
 
       
-        <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 px-1 pt-1 pb-[max(0.4rem,env(safe-area-inset-bottom))] grid grid-cols-4">
+        <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 px-1 pt-1 pb-[max(0.4rem,env(safe-area-inset-bottom))] grid grid-cols-5">
           {studentNav.map((item) => (
             <button
               key={item.id}

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { resolveGradeOption } from '@/lib/videoCsv';
 
 type Playlist = {
   id: string;
@@ -36,14 +37,13 @@ type DraftVideo = {
 
 const TERMS = [
   { id: 'regular', label: '通常' },
-  { id: 'spring', label: '春期' },
-  { id: 'summer', label: '夏期' },
-  { id: 'winter', label: '冬期' },
-  { id: 'special', label: '特別' },
+  { id: 'spring', label: '春期講習' },
+  { id: 'summer', label: '夏期講習' },
+  { id: 'winter', label: '冬期講習' },
+  { id: 'special', label: 'その他' },
 ];
 
 const BRANCHES = ['本川越校', '所沢校', 'ＥＸ校'];
-const GRADES = ['中1', '中2', '中3', '高1', '高2', '高3'];
 
 const emptyForm = {
   course_code: '',
@@ -51,7 +51,7 @@ const emptyForm = {
   fiscal_year: String(new Date().getFullYear()),
   term: 'regular',
   branch_id: '本川越校',
-  grade: '高1',
+  grade: '',
   sort_order: '0',
   is_active: true,
 };
@@ -80,7 +80,15 @@ function VideoThumb({ src }: { src: string | null | undefined }) {
   );
 }
 
-export default function VideoArchiveAdmin({ getAccessToken }: { getAccessToken: () => Promise<string> }) {
+export default function VideoArchiveAdmin({
+  getAccessToken,
+  role,
+  staffBranchId,
+}: {
+  getAccessToken: () => Promise<string>;
+  role: 'admin' | 'teacher';
+  staffBranchId: string;
+}) {
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -101,6 +109,15 @@ export default function VideoArchiveAdmin({ getAccessToken }: { getAccessToken: 
   const [drafts, setDrafts] = useState<DraftVideo[]>([]);
   const [busy, setBusy] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
+  const [courseCsvText, setCourseCsvText] = useState('');
+  const [courseCsvResult, setCourseCsvResult] = useState('');
+  const [enrollBranch, setEnrollBranch] = useState(role === 'teacher' ? staffBranchId : '本川越校');
+  const [enrollGrade, setEnrollGrade] = useState('');
+  const [gradeOptions, setGradeOptions] = useState<string[]>([]);
+  const [enrollTerm, setEnrollTerm] = useState('regular');
+  const [enrollScope, setEnrollScope] = useState<'branch' | 'grade'>('branch');
+  const [enrollCsvText, setEnrollCsvText] = useState('');
+  const [enrollPreview, setEnrollPreview] = useState<{ adds: number; removes: number; errors: string[]; warnings: string[] } | null>(null);
   const tokenGetter = useRef(getAccessToken);
   tokenGetter.current = getAccessToken;
 
@@ -143,6 +160,23 @@ export default function VideoArchiveAdmin({ getAccessToken }: { getAccessToken: 
     void loadPlaylists();
   }, [loadPlaylists]);
 
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const payload = await request('/api/admin/video-grades');
+        const grades = Array.isArray(payload.grades) ? payload.grades.map((item: unknown) => String(item || '')).filter(Boolean) : [];
+        if (!active) return;
+        setGradeOptions(grades);
+        setEnrollGrade((current) => resolveGradeOption(current, grades) || grades[0] || '');
+        setForm((current) => ({ ...current, grade: resolveGradeOption(current.grade, grades) || grades[0] || '' }));
+      } catch (gradeError) {
+        if (active) setError(gradeError instanceof Error ? gradeError.message : '学年一覧を取得できませんでした。');
+      }
+    })();
+    return () => { active = false; };
+  }, [request]);
+
   const loadVideos = useCallback(async (playlistId: string) => {
     setVideoError('');
     try {
@@ -152,6 +186,75 @@ export default function VideoArchiveAdmin({ getAccessToken }: { getAccessToken: 
       setVideoError(loadError instanceof Error ? loadError.message : '動画一覧を取得できませんでした。');
     }
   }, [request]);
+
+  const downloadText = async (path: string, filename: string) => {
+    const token = await getAccessToken();
+    const response = await fetch(path, { headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(typeof payload?.error === 'string' ? payload.error : 'CSVを取得できませんでした。');
+    }
+    const blob = await response.blob();
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
+
+  const readCsvFile = (file: File, setter: (value: string) => void) => {
+    const reader = new FileReader();
+    reader.onload = () => setter(String(reader.result || ''));
+    reader.readAsText(file);
+  };
+
+  const uploadCourseCsv = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const payload = await request('/api/admin/video-playlists/csv', { method: 'POST', body: JSON.stringify({ csv: courseCsvText }) });
+      const errors = Array.isArray(payload.errors) ? payload.errors : [];
+      setCourseCsvResult(`新規 ${payload.created || 0} 件、更新 ${payload.updated || 0} 件。${errors.length ? errors.join(' ') : ''}`);
+      await loadPlaylists();
+    } catch (csvError) {
+      setError(csvError instanceof Error ? csvError.message : '講座CSVを反映できませんでした。');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const previewEnrollments = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const payload = await request('/api/admin/video-enrollments', { method: 'POST', body: JSON.stringify({ csv: enrollCsvText }) });
+      setEnrollPreview({
+        adds: Array.isArray(payload.adds) ? payload.adds.length : 0,
+        removes: Array.isArray(payload.removes) ? payload.removes.length : 0,
+        errors: Array.isArray(payload.errors) ? payload.errors.map((item: { message?: string }) => item.message || '') : [],
+        warnings: Array.isArray(payload.warnings) ? payload.warnings.map((item: { message?: string }) => item.message || '') : [],
+      });
+    } catch (csvError) {
+      setError(csvError instanceof Error ? csvError.message : '受講権限の差分を確認できませんでした。');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const applyEnrollments = async () => {
+    if (!enrollPreview || enrollPreview.errors.length > 0) return;
+    setBusy(true);
+    setError('');
+    try {
+      const payload = await request('/api/admin/video-enrollments', { method: 'POST', body: JSON.stringify({ csv: enrollCsvText, apply: true }) });
+      setNotice(`受講権限を反映しました。追加 ${payload.added || 0} 件、解除 ${payload.removed || 0} 件。`);
+      setEnrollPreview(null);
+    } catch (csvError) {
+      setError(csvError instanceof Error ? csvError.message : '受講権限を反映できませんでした。');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const yearOptions = useMemo(() => {
     const years = new Set(playlists.map((item) => String(item.fiscal_year)));
@@ -182,7 +285,7 @@ export default function VideoArchiveAdmin({ getAccessToken }: { getAccessToken: 
       });
       setNotice(editingId ? '講座を更新しました。' : '講座を登録しました。');
       setEditingId(null);
-      setForm(emptyForm);
+      setForm({ ...emptyForm, grade: gradeOptions[0] || '' });
       await loadPlaylists();
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : '講座を保存できませんでした。');
@@ -199,25 +302,25 @@ export default function VideoArchiveAdmin({ getAccessToken }: { getAccessToken: 
       fiscal_year: String(playlist.fiscal_year),
       term: playlist.term,
       branch_id: playlist.branch_id,
-      grade: playlist.grade,
+      grade: resolveGradeOption(playlist.grade, gradeOptions) || playlist.grade,
       sort_order: String(playlist.sort_order ?? 0),
       is_active: playlist.is_active,
     });
   };
 
-  const unpublish = async (playlist: Playlist) => {
-    if (!window.confirm(`「${playlist.title}」を非公開にしますか？`)) return;
+  const toggleActive = async (playlist: Playlist) => {
+    const nextActive = !playlist.is_active;
     setBusy(true);
     setError('');
     try {
       await request('/api/admin/video-playlists', {
         method: 'PATCH',
-        body: JSON.stringify({ ...playlist, is_active: false }),
+        body: JSON.stringify({ id: playlist.id, is_active: nextActive }),
       });
-      setNotice('講座を非公開にしました。');
+      setNotice(nextActive ? '公開中にしました。' : '非公開にしました。');
       await loadPlaylists();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : '非公開にできませんでした。');
+      setError(saveError instanceof Error ? saveError.message : '公開状態を変更できませんでした。');
     } finally {
       setBusy(false);
     }
@@ -447,37 +550,41 @@ export default function VideoArchiveAdmin({ getAccessToken }: { getAccessToken: 
             <option value="">校舎すべて</option>
             {BRANCHES.map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
-          <input value={grade} onChange={(event) => setGrade(event.target.value)} placeholder="学年" list="video-grades" className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold" />
-          <datalist id="video-grades">{GRADES.map((item) => <option key={item} value={item} />)}</datalist>
+          <select value={grade} onChange={(event) => setGrade(event.target.value)} className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold">
+            <option value="">学年すべて</option>
+            {gradeOptions.map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
           <select value={activeFilter} onChange={(event) => setActiveFilter(event.target.value)} className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold">
             <option value="">公開状態すべて</option>
-            <option value="true">公開</option>
+            <option value="true">公開中</option>
             <option value="false">非公開</option>
           </select>
         </div>
       </div>
 
       <form onSubmit={(event) => { void savePlaylist(event); }} className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm space-y-3">
-        <h3 className="text-base font-extrabold text-slate-900">{editingId ? '講座を編集' : '講座を登録'}</h3>
+        <h3 className="text-base font-extrabold text-slate-900">講座を登録</h3>
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-3">
-          <input required value={form.course_code} onChange={(event) => setForm({ ...form, course_code: event.target.value })} placeholder="講座コード" className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold" />
-          <input required value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} placeholder="講座名" className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold lg:col-span-2" />
-          <input required value={form.fiscal_year} onChange={(event) => setForm({ ...form, fiscal_year: event.target.value })} placeholder="年度" className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold" />
-          <select value={form.term} onChange={(event) => setForm({ ...form, term: event.target.value })} className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold">
+          <input required value={editingId ? '' : form.course_code} onChange={(event) => setForm({ ...form, course_code: event.target.value })} placeholder="講座コード" className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold" />
+          <input required value={editingId ? '' : form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} placeholder="講座名" className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold lg:col-span-2" />
+          <input required value={editingId ? emptyForm.fiscal_year : form.fiscal_year} onChange={(event) => setForm({ ...form, fiscal_year: event.target.value })} placeholder="年度" className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold" />
+          <select value={editingId ? emptyForm.term : form.term} onChange={(event) => setForm({ ...form, term: event.target.value })} className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold">
             {TERMS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
-          <select value={form.branch_id} onChange={(event) => setForm({ ...form, branch_id: event.target.value })} className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold">
+          <select value={editingId ? emptyForm.branch_id : form.branch_id} onChange={(event) => setForm({ ...form, branch_id: event.target.value })} className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold">
             {BRANCHES.map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
-          <input required value={form.grade} onChange={(event) => setForm({ ...form, grade: event.target.value })} placeholder="学年" list="video-grades" className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold" />
+          <select required value={editingId ? '' : form.grade} onChange={(event) => setForm({ ...form, grade: event.target.value })} className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold">
+            <option value="">学年を選択</option>
+            {gradeOptions.map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
           <label className="flex items-center gap-2 text-xs font-black text-slate-600">
-            <input type="checkbox" checked={form.is_active} onChange={(event) => setForm({ ...form, is_active: event.target.checked })} />
+            <input type="checkbox" checked={editingId ? true : form.is_active} onChange={(event) => setForm({ ...form, is_active: event.target.checked })} />
             公開する
           </label>
         </div>
         <div className="flex gap-2">
-          <button type="submit" disabled={busy} className="px-4 py-2.5 bg-sky-600 text-white text-xs font-extrabold rounded-2xl cursor-pointer disabled:opacity-50">{editingId ? '更新する' : '登録する'}</button>
-          {editingId && <button type="button" onClick={() => { setEditingId(null); setForm(emptyForm); }} className="px-4 py-2.5 bg-slate-100 text-slate-700 text-xs font-extrabold rounded-2xl cursor-pointer">編集をやめる</button>}
+          <button type="submit" disabled={busy || Boolean(editingId)} className="px-4 py-2.5 bg-sky-600 text-white text-xs font-extrabold rounded-2xl cursor-pointer disabled:opacity-50">登録する</button>
         </div>
       </form>
 
@@ -490,6 +597,56 @@ export default function VideoArchiveAdmin({ getAccessToken }: { getAccessToken: 
           </select>
           <button type="button" disabled={busy} onClick={() => { void bulkUnpublish(); }} className="px-4 py-2.5 bg-amber-600 text-white text-xs font-extrabold rounded-2xl cursor-pointer disabled:opacity-50">一括非公開</button>
         </div>
+      </div>
+
+      {role === 'admin' && (
+        <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm space-y-3">
+          <h3 className="text-base font-extrabold text-slate-900">講座マスタCSV（管理者）</h3>
+          <p className="text-xs font-bold text-slate-400">course_code で既存講座を更新し、無いコードは追加します。列は course_code,title,fiscal_year,term,branch_id,grade,sort_order,is_active です。</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => { void downloadText('/api/admin/video-playlists/csv', 'video_playlists.csv').catch((csvError) => setError(csvError.message)); }} className="px-4 py-2.5 bg-slate-800 text-white text-xs font-extrabold rounded-2xl cursor-pointer">CSVをダウンロード</button>
+            <label className="px-4 py-2.5 bg-slate-100 text-slate-700 text-xs font-extrabold rounded-2xl cursor-pointer">
+              CSVを読み込む
+              <input type="file" accept=".csv,text/csv" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) readCsvFile(file, setCourseCsvText); }} />
+            </label>
+            <button type="button" disabled={busy || !courseCsvText} onClick={() => { void uploadCourseCsv(); }} className="px-4 py-2.5 bg-sky-600 text-white text-xs font-extrabold rounded-2xl cursor-pointer disabled:opacity-50">再読み込みして反映</button>
+          </div>
+          {courseCsvResult && <p className="text-xs font-bold text-slate-600">{courseCsvResult}</p>}
+        </div>
+      )}
+
+      <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm space-y-3">
+        <h3 className="text-base font-extrabold text-slate-900">受講権限CSV</h3>
+        <p className="text-xs font-bold text-slate-400">同じCSVを確認と再読み込みに使います。生徒の絞り込みは校舎と学年だけで、年度は使いません。学年は生徒データの表記に揃えた選択肢です。ヘッダーは「講座コード：講座名」です。紐づけと空欄解除は講座コードだけで判定します。学年単位では、その学年・区分の全校舎講座を列に出します。teacher は自校舎の生徒だけ書き換えます。</p>
+        <div className="flex flex-wrap gap-2">
+          <select value={enrollBranch} disabled={role === 'teacher'} onChange={(event) => setEnrollBranch(event.target.value)} className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold">
+            {BRANCHES.map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
+          <select value={enrollGrade} onChange={(event) => setEnrollGrade(event.target.value)} className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold">
+            {gradeOptions.map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
+          <select value={enrollTerm} onChange={(event) => setEnrollTerm(event.target.value)} className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold">
+            {TERMS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select>
+          <select value={enrollScope} onChange={(event) => setEnrollScope(event.target.value === 'grade' ? 'grade' : 'branch')} className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold">
+            <option value="branch">この校舎の講座</option>
+            <option value="grade">この学年の全校舎講座</option>
+          </select>
+          <button type="button" disabled={!enrollGrade} onClick={() => { void downloadText(`/api/admin/video-enrollments?branch_id=${encodeURIComponent(enrollBranch)}&grade=${encodeURIComponent(enrollGrade)}&term=${encodeURIComponent(enrollTerm)}&scope=${encodeURIComponent(enrollScope)}`, enrollScope === 'grade' ? 'video_enrollments_grade.csv' : 'video_enrollments.csv').catch((csvError) => setError(csvError.message)); }} className="px-4 py-2.5 bg-slate-800 text-white text-xs font-extrabold rounded-2xl cursor-pointer disabled:opacity-50">テンプレートをダウンロード</button>
+          <label className="px-4 py-2.5 bg-slate-100 text-slate-700 text-xs font-extrabold rounded-2xl cursor-pointer">
+            CSVを読み込む
+            <input type="file" accept=".csv,text/csv" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) { readCsvFile(file, setEnrollCsvText); setEnrollPreview(null); } }} />
+          </label>
+          <button type="button" disabled={busy || !enrollCsvText} onClick={() => { void previewEnrollments(); }} className="px-4 py-2.5 bg-sky-600 text-white text-xs font-extrabold rounded-2xl cursor-pointer disabled:opacity-50">差分を確認</button>
+        </div>
+        {enrollPreview && (
+          <div className="rounded-2xl bg-slate-50 p-3 space-y-2">
+            <p className="text-xs font-black text-slate-700">追加 {enrollPreview.adds} 件 / 解除 {enrollPreview.removes} 件 / エラー {enrollPreview.errors.length} 件 / 警告 {enrollPreview.warnings.length} 件</p>
+            {enrollPreview.errors.slice(0, 8).map((message) => <p key={`error-${message}`} className="text-xs font-bold text-red-600">{message}</p>)}
+            {enrollPreview.warnings.slice(0, 8).map((message) => <p key={`warning-${message}`} className="text-xs font-bold text-amber-700">{message}</p>)}
+            <button type="button" disabled={busy || enrollPreview.errors.length > 0} onClick={() => { void applyEnrollments(); }} className="px-4 py-2.5 bg-emerald-600 text-white text-xs font-extrabold rounded-2xl cursor-pointer disabled:opacity-50">この差分を反映</button>
+          </div>
+        )}
       </div>
 
       <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm space-y-3">
@@ -507,7 +664,7 @@ export default function VideoArchiveAdmin({ getAccessToken }: { getAccessToken: 
                   <th className="p-2 font-black">区分</th>
                   <th className="p-2 font-black">校舎</th>
                   <th className="p-2 font-black">学年</th>
-                  <th className="p-2 font-black">公開</th>
+                  <th className="p-2 font-black">状態</th>
                   <th className="p-2 font-black">操作</th>
                 </tr>
               </thead>
@@ -522,11 +679,13 @@ export default function VideoArchiveAdmin({ getAccessToken }: { getAccessToken: 
                     <td className="p-2 font-bold">{termLabel(playlist.term)}</td>
                     <td className="p-2 font-bold">{playlist.branch_id}</td>
                     <td className="p-2 font-bold">{playlist.grade}</td>
-                    <td className="p-2 font-bold">{playlist.is_active ? '公開' : '非公開'}</td>
+                    <td className="p-2">
+                      <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-black ${playlist.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{playlist.is_active ? '公開中' : '非公開'}</span>
+                    </td>
                     <td className="p-2">
                       <div className="flex gap-1">
                         <button type="button" onClick={() => startEdit(playlist)} className="px-2 py-1 rounded-lg bg-slate-100 text-xs font-black cursor-pointer">編集</button>
-                        {playlist.is_active && <button type="button" onClick={() => { void unpublish(playlist); }} className="px-2 py-1 rounded-lg bg-amber-50 text-amber-800 text-xs font-black cursor-pointer">非公開</button>}
+                        <button type="button" disabled={busy} onClick={() => { void toggleActive(playlist); }} className={`px-2 py-1 rounded-lg text-xs font-black cursor-pointer disabled:opacity-50 ${playlist.is_active ? 'bg-amber-100 text-amber-800' : 'bg-emerald-600 text-white'}`}>{playlist.is_active ? '非公開にする' : '公開にする'}</button>
                       </div>
                     </td>
                   </tr>
@@ -536,6 +695,37 @@ export default function VideoArchiveAdmin({ getAccessToken }: { getAccessToken: 
           </div>
         )}
       </div>
+
+      {editingId && (
+        <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
+          <form onSubmit={(event) => { void savePlaylist(event); }} className="bg-white w-full max-w-3xl rounded-3xl border border-slate-200 shadow-xl p-6 space-y-3">
+            <h3 className="text-base font-extrabold text-slate-900">講座を編集</h3>
+            <div className="grid grid-cols-1 lg:grid-cols-4 gap-3">
+              <input required value={form.course_code} onChange={(event) => setForm({ ...form, course_code: event.target.value })} placeholder="講座コード" className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold" />
+              <input required value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} placeholder="講座名" className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold lg:col-span-2" />
+              <input required value={form.fiscal_year} onChange={(event) => setForm({ ...form, fiscal_year: event.target.value })} placeholder="年度" className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold" />
+              <select value={form.term} onChange={(event) => setForm({ ...form, term: event.target.value })} className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold">
+                {TERMS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+              </select>
+              <select value={form.branch_id} onChange={(event) => setForm({ ...form, branch_id: event.target.value })} className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold">
+                {BRANCHES.map((item) => <option key={item} value={item}>{item}</option>)}
+              </select>
+              <select required value={form.grade} onChange={(event) => setForm({ ...form, grade: event.target.value })} className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold">
+                <option value="">学年を選択</option>
+                {gradeOptions.map((item) => <option key={item} value={item}>{item}</option>)}
+              </select>
+              <label className="flex items-center gap-2 text-xs font-black text-slate-600">
+                <input type="checkbox" checked={form.is_active} onChange={(event) => setForm({ ...form, is_active: event.target.checked })} />
+                公開する
+              </label>
+            </div>
+            <div className="flex gap-2">
+              <button type="submit" disabled={busy} className="px-4 py-2.5 bg-sky-600 text-white text-xs font-extrabold rounded-2xl cursor-pointer disabled:opacity-50">更新する</button>
+              <button type="button" onClick={() => { setEditingId(null); setForm({ ...emptyForm, grade: gradeOptions[0] || '' }); }} className="px-4 py-2.5 bg-slate-100 text-slate-700 text-xs font-extrabold rounded-2xl cursor-pointer">編集をやめる</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
