@@ -72,6 +72,18 @@ export async function requireExamViewer(request: Request): Promise<
   return { admin: ready.admin, callerId: matchedId, role: 'student' };
 }
 
+export async function requireExamAdmin(request: Request): Promise<
+  | { error: NextResponse }
+  | { admin: SupabaseClient; callerId: string; role: 'admin' }
+> {
+  const auth = await requireExamViewer(request);
+  if ('error' in auth) return auth;
+  if (auth.role !== 'admin') {
+    return { error: NextResponse.json({ error: '管理者のみ利用できます。' }, { status: 403 }) };
+  }
+  return { admin: auth.admin, callerId: auth.callerId, role: 'admin' };
+}
+
 export async function fetchAllRows<T>(
   admin: SupabaseClient,
   table: string,

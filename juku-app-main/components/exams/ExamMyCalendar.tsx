@@ -255,7 +255,7 @@ export default function ExamMyCalendar({
         <div className="flex items-end justify-between gap-2 px-1">
           <h3 className="text-xs font-black text-slate-500">登録中の受験校</h3>
           {visiblePlans.length > 1 && (
-            <p className="text-[10px] font-bold text-slate-400">左端をつかんで並び替え</p>
+            <p className="print:hidden text-[10px] font-bold text-slate-400">左端をつかんで並び替え</p>
           )}
         </div>
         {reorderError && (
@@ -295,7 +295,7 @@ export default function ExamMyCalendar({
         ))}
       </div>
 
-      <div className="flex items-center justify-start px-1">
+      <div className="flex items-center justify-start px-1 print:hidden">
         <button
           type="button"
           onClick={() => setExtraBefore((count) => count + 1)}
@@ -308,14 +308,14 @@ export default function ExamMyCalendar({
       {months.map((item) => {
         const weeks = monthMatrix(item.year, item.month);
         return (
-          <section key={monthKey(item.year, item.month)} id={`exam-month-${monthKey(item.year, item.month)}`} className={`${EXAM_UI.card} p-2`}>
+          <section key={monthKey(item.year, item.month)} id={`exam-month-${monthKey(item.year, item.month)}`} className={`${EXAM_UI.card} p-2 print:break-inside-avoid`}>
             <p className="mb-2 text-center text-sm font-black text-slate-900">{item.year}年{item.month}月</p>
             <div className="grid grid-cols-7 gap-px text-center text-[10px] font-bold text-slate-400">
               {WEEKDAYS.map((day) => <span key={day}>{day}</span>)}
             </div>
             <div className="mt-1 space-y-px">
               {weeks.map((week, weekIndex) => (
-                <div key={weekIndex} className="grid grid-cols-7 items-stretch gap-px">
+                <div key={weekIndex} className="exam-print-avoid-break grid grid-cols-7 items-stretch gap-px print:break-inside-avoid">
                   {week.map((date, dayIndex) => {
                     const dayEvents = date ? events.filter((event) => event.date === date) : [];
                     const overlap = Boolean(date && overlapDates.has(date));

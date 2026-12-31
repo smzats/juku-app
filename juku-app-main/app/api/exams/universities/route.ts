@@ -9,42 +9,22 @@ import {
   type SelectionType,
   type UniversityListItem,
 } from '@/lib/examTypes';
+import {
+  readExamUniversityListCache,
+  writeExamUniversityListCache,
+  type ExamIndexCache,
+  type ExamListCacheRow,
+  type UniversityListCacheRow,
+} from '@/lib/examUniversityListCache';
 
 export const runtime = 'nodejs';
 
-type UniversityRow = {
-  id: string;
-  university_code: string;
-  name: string;
-  category: string;
-  region_block: string | null;
-  official_exam_url: string | null;
-  summary_2027_changes: string | null;
-};
-
-type ExamIndexRow = {
-  university_id: string;
-  faculty: string | null;
-  department: string | null;
-  selection_type: string | null;
-  min_gpa: number | null;
-  is_heigan_ok: boolean | null;
-  requires_kyote: boolean | null;
-};
+type UniversityRow = UniversityListCacheRow;
+type ExamIndexRow = ExamListCacheRow;
 
 type ChangeIndexRow = {
   university_id: string;
 };
-
-type ExamIndexCache = {
-  at: number;
-  universities: UniversityRow[];
-  exams: ExamIndexRow[];
-  changeIds: Set<string>;
-};
-
-const CACHE_MS = 5 * 60_000;
-let examIndexCache: ExamIndexCache | null = null;
 
 function text(value: unknown): string {
   return value == null ? '' : String(value).trim();
@@ -97,7 +77,8 @@ function examPassesFilters(
 }
 
 async function loadExamIndex(admin: Parameters<typeof fetchAllRows>[0]): Promise<ExamIndexCache | { error: string }> {
-  if (examIndexCache && Date.now() - examIndexCache.at < CACHE_MS) return examIndexCache;
+  const cached = readExamUniversityListCache();
+  if (cached) return cached;
 
   const universities = await fetchAllRows<UniversityRow>(
     admin,
@@ -116,13 +97,14 @@ async function loadExamIndex(admin: Parameters<typeof fetchAllRows>[0]): Promise
   const changes = await fetchAllRows<ChangeIndexRow>(admin, 'university_changes_2027', 'university_id');
   if (changes.error) return { error: changes.error };
 
-  examIndexCache = {
+  const nextCache = {
     at: Date.now(),
     universities: universities.rows,
     exams: exams.rows,
     changeIds: new Set(changes.rows.map((row) => text(row.university_id)).filter(Boolean)),
   };
-  return examIndexCache;
+  writeExamUniversityListCache(nextCache);
+  return nextCache;
 }
 
 export async function GET(request: Request) {

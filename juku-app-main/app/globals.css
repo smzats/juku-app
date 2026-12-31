@@ -100,8 +100,14 @@ body {
 
 @media print {
   @page {
-    size: A4 landscape;
     margin: 8mm;
+  }
+
+  html,
+  body,
+  body * {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
   }
 
   body.exam-interview-print-scope aside,
@@ -111,13 +117,37 @@ body {
   }
 
   body.exam-interview-print-scope,
-  body.exam-interview-print-scope main {
+  body.exam-interview-print-scope main,
+  body.exam-interview-print-scope .exam-interview-board,
+  body.exam-interview-print-scope .exam-interview-screen {
     background: #fff !important;
     padding: 0 !important;
     overflow: visible !important;
+    height: auto !important;
+    max-height: none !important;
   }
 
   body.exam-interview-print-scope .exam-interview-board {
     display: block !important;
+  }
+
+  body.exam-interview-print-scope .exam-interview-board.exam-interview-screen-open > aside,
+  body.exam-interview-print-scope .exam-interview-board.exam-interview-screen-open > section {
+    display: none !important;
+  }
+
+  body.exam-interview-print-scope .exam-interview-screen {
+    position: static !important;
+    inset: auto !important;
+    z-index: auto !important;
+  }
+
+  body.exam-interview-print-scope .sticky {
+    position: static !important;
+  }
+
+  body.exam-interview-print-scope .exam-print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

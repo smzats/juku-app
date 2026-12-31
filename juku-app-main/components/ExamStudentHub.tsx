@@ -103,7 +103,7 @@ export default function ExamStudentHub({
 
   return (
     <div className={wide ? 'mx-auto max-w-5xl space-y-3' : 'space-y-3'}>
-      <div data-exam-sticky-bar="" className="sticky top-0 z-30 border-b border-slate-200 bg-white">
+      <div data-exam-sticky-bar="" className="sticky top-0 z-30 border-b border-slate-200 bg-white print:static">
         <div className="grid grid-cols-3 gap-1.5 px-0 py-1.5">
           {TABS.map((item) => (
             <button

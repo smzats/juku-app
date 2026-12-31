@@ -77,7 +77,9 @@ function PlanEditorCard({
   return (
     <article
       id={`interview-plan-${plan.id}`}
-      className={focused ? `${EXAM_UI.card} overflow-hidden ring-2 ring-slate-900/20` : `${EXAM_UI.card} overflow-hidden`}
+      className={focused
+        ? `${EXAM_UI.card} exam-print-avoid-break overflow-hidden ring-2 ring-slate-900/20 print:break-inside-avoid print:overflow-visible`
+        : `${EXAM_UI.card} exam-print-avoid-break overflow-hidden print:break-inside-avoid print:overflow-visible`}
     >
       <div className="flex flex-wrap items-start gap-2 px-3 py-3">
         <span className="rounded-md bg-slate-900 px-1.5 py-0.5 text-[10px] font-black text-white">{displayPriority}</span>

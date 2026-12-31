@@ -9,6 +9,7 @@ import {
   type UniversityListItem,
 } from '@/lib/examTypes';
 import ExamUniversityDetail, { type ExamDetailTab, type ExamUniversityDetailFocus } from '@/components/ExamUniversityDetail';
+import ExamMasterEditor from '@/components/ExamMasterEditor';
 import { fetchExamApi, rememberExamReturn } from '@/lib/examClient';
 
 const PAGE_SIZE = 30;
@@ -63,6 +64,7 @@ export default function ExamUniversitySearch({
   onOpenUniversity,
   onCloseUniversity,
   planStudentId = '',
+  viewerRole = '',
 }: {
   returnTarget: 'student' | 'staff' | 'page';
   selectedUniversityId?: string;
@@ -73,6 +75,7 @@ export default function ExamUniversitySearch({
   onOpenUniversity?: (id: string) => void;
   onCloseUniversity?: () => void;
   planStudentId?: string;
+  viewerRole?: string;
 }) {
   const [queryInput, setQueryInput] = useState('');
   const [query, setQuery] = useState('');
@@ -86,6 +89,8 @@ export default function ExamUniversitySearch({
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
+  const [viewMode, setViewMode] = useState<'card' | 'master'>('card');
+  const isAdmin = viewerRole === 'admin';
 
   const reverseOpen = selectionType === '総合型' || selectionType === '学校推薦型';
 
@@ -167,6 +172,32 @@ export default function ExamUniversitySearch({
 
   return (
     <div className="space-y-3">
+      {isAdmin && (
+        <div className="flex gap-1.5">
+          <button
+            type="button"
+            onClick={() => setViewMode('card')}
+            className={viewMode === 'card'
+              ? 'cursor-pointer rounded-full border border-slate-900 bg-slate-900 px-3 py-1.5 text-xs font-bold text-white'
+              : 'cursor-pointer rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600'}
+          >
+            カード表示
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('master')}
+            className={viewMode === 'master'
+              ? 'cursor-pointer rounded-full border border-slate-900 bg-slate-900 px-3 py-1.5 text-xs font-bold text-white'
+              : 'cursor-pointer rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600'}
+          >
+            表形式（マスター編集）
+          </button>
+        </div>
+      )}
+      {isAdmin && viewMode === 'master' ? (
+        <ExamMasterEditor />
+      ) : (
+        <>
       <div className="space-y-2 bg-slate-50 py-2">
         <label className="block">
           <span className="sr-only">大学名・学部名で検索</span>
@@ -317,6 +348,8 @@ export default function ExamUniversitySearch({
         >
           {loadingMore ? '読み込み中...' : 'もっと見る'}
         </button>
+      )}
+        </>
       )}
         </>
       )}

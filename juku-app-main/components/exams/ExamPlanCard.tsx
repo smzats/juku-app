@@ -78,8 +78,8 @@ export default function ExamPlanCard({
     <article
       data-plan-card-id={plan.id}
       className={dragging
-        ? `${EXAM_UI.card} overflow-hidden shadow-lg ring-2 ring-slate-900/20`
-        : `${EXAM_UI.card} overflow-hidden`}
+        ? `${EXAM_UI.card} exam-print-avoid-break overflow-hidden shadow-lg ring-2 ring-slate-900/20 print:break-inside-avoid print:overflow-visible`
+        : `${EXAM_UI.card} exam-print-avoid-break overflow-hidden print:break-inside-avoid print:overflow-visible`}
     >
       <div className="flex w-full items-start">
         <button
@@ -89,7 +89,7 @@ export default function ExamPlanCard({
             setOpen(false);
             onDragHandlePointerDown(event);
           }}
-          className="mt-1.5 ml-1 flex h-9 w-8 shrink-0 touch-none select-none cursor-grab items-center justify-center text-slate-400 active:cursor-grabbing"
+          className="mt-1.5 ml-1 flex h-9 w-8 shrink-0 touch-none select-none cursor-grab items-center justify-center text-slate-400 active:cursor-grabbing print:hidden"
         >
           <GripVertical className="h-4 w-4" />
         </button>
@@ -115,7 +115,7 @@ export default function ExamPlanCard({
             {adjusted && (
               <span className="rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">調整済</span>
             )}
-            <span className="text-[10px] font-black text-slate-500">{open ? '日程・メモ ▴' : '日程・メモ ▾'}</span>
+            <span className="text-[10px] font-black text-slate-500 print:hidden">{open ? '日程・メモ ▴' : '日程・メモ ▾'}</span>
           </span>
         </button>
       </div>

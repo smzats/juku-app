@@ -140,8 +140,10 @@ export default function ExamInterviewBoard() {
   };
 
   return (
-    <div className="exam-interview-board flex min-h-[70vh] gap-4">
-      <aside className={`exam-interview-no-print ${EXAM_UI.card} flex w-64 shrink-0 flex-col overflow-hidden`}>
+    <div className={interviewOpen
+      ? 'exam-interview-board exam-interview-screen-open flex min-h-[70vh] gap-4 print:block print:h-auto print:max-h-none print:overflow-visible'
+      : 'exam-interview-board flex min-h-[70vh] gap-4 print:block print:h-auto print:max-h-none print:overflow-visible'}>
+      <aside className={`exam-interview-no-print print:hidden ${EXAM_UI.card} flex w-64 shrink-0 flex-col overflow-hidden`}>
         <div className="space-y-2 border-b border-slate-200 p-3">
           <p className="text-xs font-black text-slate-800">生徒セレクター</p>
           <button
@@ -219,21 +221,21 @@ export default function ExamInterviewBoard() {
                   setSearchUniversityId('');
                   setSearchOpen(true);
                 }}
-                className="exam-interview-no-print rounded-xl bg-emerald-600 px-3 py-2 text-xs font-black text-white"
+                className="exam-interview-no-print print:hidden rounded-xl bg-emerald-600 px-3 py-2 text-xs font-black text-white"
               >
                 + 大学を検索して追加
               </button>
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="exam-interview-no-print rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-black text-slate-700"
+                className="exam-interview-no-print print:hidden rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-black text-slate-700"
               >
                 面談シートを印刷
               </button>
               <button
                 type="button"
                 onClick={() => setInterviewOpen(true)}
-                className="exam-interview-no-print rounded-xl bg-slate-900 px-3 py-2 text-xs font-black text-white"
+                className="exam-interview-no-print print:hidden rounded-xl bg-slate-900 px-3 py-2 text-xs font-black text-white"
               >
                 面談用画面
               </button>
@@ -327,8 +329,8 @@ export default function ExamInterviewBoard() {
       )}
 
       {interviewOpen && selected && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-50">
-          <div className="sticky top-0 z-50 flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3">
+        <div className="exam-interview-screen fixed inset-0 z-50 overflow-y-auto bg-slate-50 print:static print:h-auto print:max-h-none print:overflow-visible">
+          <div className="sticky top-0 z-50 flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 print:static">
             <p className="truncate text-sm font-black text-slate-900">{selected.name} の面談用画面</p>
             <button
               type="button"
@@ -337,7 +339,7 @@ export default function ExamInterviewBoard() {
                 loadPlans(selected.id);
                 loadStudents();
               }}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-black text-slate-700"
+              className="exam-interview-no-print print:hidden rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-black text-slate-700"
             >
               ← 管理画面に戻る
             </button>

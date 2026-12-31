@@ -8537,7 +8537,7 @@ function SkeletonLoader() {
 
   function renderAdminScreen(currentUser: User) {
   return (
-    <div className={`bg-slate-100 font-sans text-slate-800 antialiased selection:bg-sky-500 selection:text-white min-h-screen flex`}>
+    <div className={`bg-slate-100 font-sans text-slate-800 antialiased selection:bg-sky-500 selection:text-white min-h-screen flex print:block print:h-auto print:max-h-none print:overflow-visible`}>
       
       {/* Toast通知 */}
       <div className="fixed top-5 right-5 z-50 space-y-2 pointer-events-none max-w-sm w-full">
@@ -8563,7 +8563,7 @@ function SkeletonLoader() {
 
       {/* 統合サイドバー（生徒画面では描画しない） */}
       
-      <aside className="w-64 bg-slate-950 text-white flex flex-col h-screen sticky top-0 self-start shrink-0 shadow-2xl border-r border-slate-800 overflow-hidden">
+      <aside className="w-64 bg-slate-950 text-white flex flex-col h-screen sticky top-0 self-start shrink-0 shadow-2xl border-r border-slate-800 overflow-hidden print:hidden">
         <div className="shrink-0 p-5 pb-4">
           <div className="flex items-center gap-3 px-2 py-1 border-b border-slate-800 pb-4">
             {/* ロゴ画像(/logo.png)を表示 */}
@@ -8597,7 +8597,7 @@ function SkeletonLoader() {
               { id: 'materials', label: '教材マスタ', icon: '📚' },
               { id: 'video_archive', label: '授業動画管理', icon: '🎬' },
               { id: 'exams', label: '大学別入試データ', icon: '🏫' },
-              { id: 'exam_interview', label: '三者面談ボード（受験プラン）', icon: '📝' },
+              { id: 'exam_interview', label: '三者面談ボード', icon: '📝' },
               { id: 'progress', label: '教室別・生徒学習進捗', icon: '🏫' },
               { id: 'logs', label: '生徒別 学習ログ詳細', icon: '📊' },
             ].map((item) => (
@@ -8669,7 +8669,7 @@ function SkeletonLoader() {
         </div>
       </aside>
 
-      <main className="flex-1 p-8 overflow-y-auto">
+      <main className="flex-1 p-8 overflow-y-auto print:h-auto print:max-h-none print:overflow-visible print:p-4">
         <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8 bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm">
 
           <div>
@@ -9345,7 +9345,10 @@ function SkeletonLoader() {
             )}
 
             {activeTab === 'exams' && (
-              <ExamUniversitySearch returnTarget="staff" />
+              <ExamUniversitySearch
+                returnTarget="staff"
+                viewerRole={currentUser.role === 'admin' ? 'admin' : 'teacher'}
+              />
             )}
 
             {activeTab === 'exam_interview' && (
@@ -11529,7 +11532,7 @@ function SkeletonLoader() {
     const staffUser = staffRole === 'student' ? { ...currentUser, role: 'admin' as const } : (currentUser.role === staffRole ? currentUser : { ...currentUser, role: staffRole });
     return (
       <>
-        <div className="flex lg:hidden min-h-screen items-center justify-center bg-slate-100 p-6">
+        <div className="flex lg:hidden print:hidden min-h-screen items-center justify-center bg-slate-100 p-6">
           <div className="flex max-w-sm flex-col items-center gap-6">
             <p className="text-center text-base font-black leading-relaxed text-slate-800">教員・管理者機能はPCからアクセスしてください</p>
             <button
@@ -11541,7 +11544,7 @@ function SkeletonLoader() {
             </button>
           </div>
         </div>
-        <div className="hidden lg:contents">
+        <div className="hidden lg:contents print:contents">
           <RoleScreenContext.Provider value={screens}>
             <AdminView currentUser={staffUser} />
           </RoleScreenContext.Provider>
