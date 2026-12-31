@@ -114,3 +114,10 @@ export function sendLineReplyMessage(replyToken: string, text: string): Promise<
     messages: [{ type: 'text', text }],
   });
 }
+
+export function sendLineMulticast(lineUserIds: string[], messages: Array<Record<string, string>>): Promise<LinePushResult> {
+  return postLineMessage('/v2/bot/message/multicast', {
+    to: lineUserIds,
+    messages,
+  });
+}

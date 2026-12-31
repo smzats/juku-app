@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import LineBroadcastTab from '@/components/LineBroadcastTab';
 import { supabase } from '@/lib/supabase';
 
 type LinkedStudent = {
@@ -84,6 +85,19 @@ export default function LineContactAdmin({
   onOpenInterview?: () => void;
 }) {
   const [tab, setTab] = useState<StaffTab>('list');
+
+  useEffect(() => {
+    const lineTab = new URLSearchParams(window.location.search).get('lineTab');
+    if (lineTab === 'chat' || lineTab === 'broadcast' || lineTab === 'list') setTab(lineTab);
+  }, []);
+
+  const changeTab = (next: StaffTab) => {
+    setTab(next);
+    const params = new URLSearchParams(window.location.search);
+    params.set('tab', 'line_contacts');
+    params.set('lineTab', next);
+    window.history.replaceState({}, '', `/?${params.toString()}`);
+  };
   const [contacts, setContacts] = useState<LineContact[]>([]);
   const [role, setRole] = useState('');
   const [viewerCampus, setViewerCampus] = useState('');
@@ -322,7 +336,7 @@ export default function LineContactAdmin({
           <button
             key={item.id}
             type="button"
-            onClick={() => setTab(item.id)}
+            onClick={() => changeTab(item.id)}
             className={tab === item.id
               ? 'rounded-2xl bg-slate-900 px-4 py-2 text-xs font-black text-white'
               : 'rounded-2xl border border-slate-200 bg-white px-4 py-2 text-xs font-black text-slate-600'}
@@ -343,9 +357,7 @@ export default function LineContactAdmin({
       {error && error !== banner && <p className="rounded-2xl border border-red-200 bg-red-50 p-3 text-xs font-bold text-red-700">{error}</p>}
 
       {tab === 'broadcast' && (
-        <div className="rounded-3xl border border-slate-200 bg-white p-6">
-          <p className="text-sm font-black text-slate-800">一斉配信は Phase 3 で準備中です。</p>
-        </div>
+        <LineBroadcastTab role={role} viewerCampus={viewerCampus} />
       )}
 
       {tab === 'list' && (

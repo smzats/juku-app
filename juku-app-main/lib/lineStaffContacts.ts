@@ -264,7 +264,7 @@ export async function loadTimeline(
   if (broadcastIds.length > 0) {
     const broadcasts = await admin
       .from('line_broadcasts')
-      .select('id,title,body,status,sent_at,created_at')
+      .select('id,title,body,media_path,status,sent_at,created_at')
       .in('id', broadcastIds);
     if (broadcasts.error) return { items: [], error: broadcasts.error.message, missingSchema: schemaError(broadcasts.error.message) };
     for (const row of (broadcasts.data || []) as Array<Record<string, unknown>>) {
@@ -273,7 +273,7 @@ export async function loadTimeline(
         id: `broadcast-${text(row.id)}`,
         kind: 'broadcast',
         direction: 'broadcast',
-        body: text(row.body),
+        body: text(row.body) || (text(row.media_path) ? '画像' : ''),
         title: text(row.title) || '一斉配信',
         sender_teacher_id: '',
         created_at: text(row.sent_at) || text(row.created_at),

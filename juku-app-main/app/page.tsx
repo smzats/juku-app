@@ -5365,7 +5365,8 @@ export default function Page() {
       if (returnToStaffExams) window.sessionStorage.removeItem('juku_staff_exam_return');
       const queryTabExams = typeof window !== 'undefined' && queryOpensExamHub();
       const queryTabInterview = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'exam_interview';
-      setActiveTab(role === 'student' ? (returnToVideos ? 'video_archive' : (returnToStudentExams || queryTabExams) ? 'exams' : 'schedule_planner') : (queryTabInterview ? 'exam_interview' : (returnToStaffExams || queryTabExams) ? 'exams' : 'dashboard'));
+      const queryTabLine = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'line_contacts';
+      setActiveTab(role === 'student' ? (returnToVideos ? 'video_archive' : (returnToStudentExams || queryTabExams) ? 'exams' : 'schedule_planner') : (queryTabLine ? 'line_contacts' : queryTabInterview ? 'exam_interview' : (returnToStaffExams || queryTabExams) ? 'exams' : 'dashboard'));
     }).catch(() => {
       if (active) setConnectionError('通信エラーが発生しました');
     }).finally(() => {
@@ -8609,6 +8610,16 @@ function SkeletonLoader() {
                 onClick={() => {
                   setActiveTab(item.id as ActiveTab);
                   if (item.id !== 'student_detail') setSelectedStudentId(null);
+                  const params = new URLSearchParams(window.location.search);
+                  if (item.id === 'line_contacts') {
+                    params.set('tab', 'line_contacts');
+                    if (!params.get('lineTab')) params.set('lineTab', 'list');
+                  } else {
+                    if (params.get('tab') === 'line_contacts') params.delete('tab');
+                    params.delete('lineTab');
+                  }
+                  const query = params.toString();
+                  window.history.replaceState({}, '', query ? `/?${query}` : '/');
                 }}
                 className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-xs font-bold transition-all duration-200 cursor-pointer ${
                   activeTab === item.id
