@@ -57,7 +57,7 @@ export function unavailable(): NextResponse {
 }
 
 export function schemaMissing(message: string): boolean {
-  return /line_contacts|line_student_links|line_messages|line_link_attempts|schema cache|does not exist/i.test(message);
+  return /line_contacts|line_student_links|line_messages|line_broadcasts|line_broadcast_recipients|line_link_attempts|schema cache|does not exist/i.test(message);
 }
 
 export async function ensureContact(

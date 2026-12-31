@@ -1,0 +1,601 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { supabase } from '@/lib/supabase';
+
+type LinkedStudent = {
+  student_id: string;
+  name: string;
+  grade: string;
+  branch_id: string;
+  relation_type: 'student' | 'guardian';
+};
+
+type LineContact = {
+  id: string;
+  display_name: string;
+  picture_url: string;
+  admin_label: string;
+  contact_type: 'external' | 'linked';
+  is_blocked: boolean;
+  last_message_at: string;
+  unread_count: number;
+  branch_hint: string;
+  status: string;
+  students: LinkedStudent[];
+  isLocked: boolean;
+  lockedUntil: string;
+  failCount: number;
+};
+
+type TimelineItem = {
+  id: string;
+  kind: 'chat' | 'broadcast';
+  direction: 'inbound' | 'outbound' | 'broadcast';
+  body: string;
+  title: string;
+  created_at: string;
+};
+
+type StaffTab = 'list' | 'chat' | 'broadcast';
+
+const TABS: Array<{ id: StaffTab; label: string }> = [
+  { id: 'list', label: '友だちリスト' },
+  { id: 'chat', label: '1:1チャット' },
+  { id: 'broadcast', label: '一斉配信' },
+];
+
+function text(value: unknown): string {
+  return value == null ? '' : String(value).trim();
+}
+
+function contactTitle(contact: LineContact): string {
+  return contact.admin_label || contact.students[0]?.name || contact.display_name || '名称未設定';
+}
+
+function relationLabel(contact: LineContact): string {
+  if (contact.contact_type !== 'linked') return '外部';
+  if (contact.students.some((student) => student.relation_type === 'guardian')) return '保護者';
+  return '生徒';
+}
+
+function formatTime(value: string): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.getMonth() + 1}/${date.getDate()} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+async function staffFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const session = await supabase.auth.getSession();
+  const token = session.data.session?.access_token || '';
+  if (!token) throw new Error('ログインし直してください。');
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  if (init?.body) headers['Content-Type'] = 'application/json';
+  const response = await fetch(path, { ...init, headers: { ...headers, ...(init?.headers || {}) } });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof payload.error === 'string' ? payload.error : 'LINE連絡を取得できませんでした。');
+  return payload as T;
+}
+
+export default function LineContactAdmin({
+  onOpenInterview,
+}: {
+  onOpenInterview?: () => void;
+}) {
+  const [tab, setTab] = useState<StaffTab>('list');
+  const [contacts, setContacts] = useState<LineContact[]>([]);
+  const [role, setRole] = useState('');
+  const [viewerCampus, setViewerCampus] = useState('');
+  const [campuses, setCampuses] = useState<string[]>([]);
+  const [lineReady, setLineReady] = useState(true);
+  const [banner, setBanner] = useState('');
+  const [error, setError] = useState('');
+  const [keyword, setKeyword] = useState('');
+  const [kind, setKind] = useState<'all' | 'linked' | 'external'>('all');
+  const [campus, setCampus] = useState('ALL');
+  const [grade, setGrade] = useState('');
+  const [includeBlocked, setIncludeBlocked] = useState(false);
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [selectedId, setSelectedId] = useState('');
+  const [timeline, setTimeline] = useState<TimelineItem[]>([]);
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<LineContact | null>(null);
+  const [editLabel, setEditLabel] = useState('');
+  const [editHint, setEditHint] = useState('');
+  const [editStatus, setEditStatus] = useState('');
+  const [linkStudentId, setLinkStudentId] = useState('');
+  const [linkRelation, setLinkRelation] = useState<'student' | 'guardian'>('student');
+
+  const selected = contacts.find((contact) => contact.id === selectedId) || null;
+  const grades = useMemo(() => {
+    const values: string[] = [];
+    for (const contact of contacts) {
+      for (const student of contact.students) {
+        if (student.grade && !values.includes(student.grade)) values.push(student.grade);
+      }
+    }
+    return values;
+  }, [contacts]);
+
+  const loadContacts = useCallback(async () => {
+    const params = new URLSearchParams();
+    if (kind !== 'all') params.set('kind', kind);
+    if (campus && campus !== 'ALL') params.set('campus', campus);
+    if (grade) params.set('grade', grade);
+    if (includeBlocked) params.set('includeBlocked', '1');
+    if (unreadOnly) params.set('unread', '1');
+    if (keyword) params.set('q', keyword);
+    try {
+      const payload = await staffFetch<{
+        contacts: LineContact[];
+        role: string;
+        viewer_campus: string;
+        campuses: string[];
+        line_ready: boolean;
+      }>(`/api/line/contacts?${params.toString()}`);
+      setContacts(Array.isArray(payload.contacts) ? payload.contacts : []);
+      setRole(text(payload.role));
+      setViewerCampus(text(payload.viewer_campus));
+      setCampuses(Array.isArray(payload.campuses) ? payload.campuses : []);
+      setLineReady(payload.line_ready !== false);
+      setBanner(payload.line_ready === false ? 'LINEの送信設定が未完了です。一覧の閲覧はできますが、送信はできません。' : '');
+      setError('');
+    } catch (loadError) {
+      const message = loadError instanceof Error ? loadError.message : 'LINE連絡を取得できませんでした。';
+      setContacts([]);
+      setBanner(message);
+      setError(message);
+    }
+  }, [campus, grade, includeBlocked, keyword, kind, unreadOnly]);
+
+  const loadTimeline = useCallback(async (contactId: string, markRead: boolean) => {
+    if (!contactId) {
+      setTimeline([]);
+      return;
+    }
+    try {
+      const payload = await staffFetch<{ items: TimelineItem[]; contact: LineContact }>(
+        `/api/line/contacts/${encodeURIComponent(contactId)}/messages${markRead ? '?markRead=1' : ''}`,
+      );
+      setTimeline(Array.isArray(payload.items) ? payload.items : []);
+      if (payload.contact) {
+        setContacts((current) => current.map((item) => (item.id === payload.contact.id ? { ...item, ...payload.contact } : item)));
+      }
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'メッセージを取得できませんでした。');
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadContacts();
+  }, [loadContacts]);
+
+  useEffect(() => {
+    if (tab !== 'chat' || !selectedId) return;
+    void loadTimeline(selectedId, true);
+  }, [tab, selectedId, loadTimeline]);
+
+  useEffect(() => {
+    if (tab !== 'chat') return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      void loadContacts();
+      if (selectedId) void loadTimeline(selectedId, false);
+    }, 25000);
+    return () => window.clearInterval(timer);
+  }, [tab, selectedId, loadContacts, loadTimeline]);
+
+  const openChat = (contact: LineContact) => {
+    setSelectedId(contact.id);
+    setTab('chat');
+  };
+
+  const openEditor = (contact: LineContact) => {
+    setEditing(contact);
+    setEditLabel(contact.admin_label);
+    setEditHint(contact.branch_hint);
+    setEditStatus(contact.status);
+    setLinkStudentId('');
+    setLinkRelation('student');
+  };
+
+  const saveEditor = async () => {
+    if (!editing) return;
+    setBusy(true);
+    try {
+      await staffFetch(`/api/line/contacts/${encodeURIComponent(editing.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          admin_label: editLabel,
+          status: editStatus,
+          ...(editing.contact_type === 'external' ? { branch_hint: editHint } : {}),
+        }),
+      });
+      setEditing(null);
+      await loadContacts();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : '保存できませんでした。');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addLink = async () => {
+    if (!editing || !linkStudentId) return;
+    setBusy(true);
+    try {
+      await staffFetch(`/api/line/contacts/${encodeURIComponent(editing.id)}/links`, {
+        method: 'POST',
+        body: JSON.stringify({ studentId: linkStudentId, relationType: linkRelation }),
+      });
+      setLinkStudentId('');
+      await loadContacts();
+      const refreshed = await staffFetch<{ contacts: LineContact[] }>('/api/line/contacts');
+      const next = (refreshed.contacts || []).find((item) => item.id === editing.id) || null;
+      setEditing(next);
+    } catch (linkError) {
+      setError(linkError instanceof Error ? linkError.message : '紐付けできませんでした。');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeLink = async (studentId: string) => {
+    if (!editing) return;
+    setBusy(true);
+    try {
+      await staffFetch(`/api/line/contacts/${encodeURIComponent(editing.id)}/links/${encodeURIComponent(studentId)}`, {
+        method: 'DELETE',
+      });
+      await loadContacts();
+      const refreshed = await staffFetch<{ contacts: LineContact[] }>('/api/line/contacts');
+      setEditing((refreshed.contacts || []).find((item) => item.id === editing.id) || null);
+    } catch (unlinkError) {
+      setError(unlinkError instanceof Error ? unlinkError.message : '解除できませんでした。');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const unlockContact = async (contact: LineContact) => {
+    setBusy(true);
+    try {
+      await staffFetch(`/api/line/contacts/${encodeURIComponent(contact.id)}/unlock`, { method: 'POST' });
+      await loadContacts();
+    } catch (unlockError) {
+      setError(unlockError instanceof Error ? unlockError.message : 'ロックを解除できませんでした。');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sendMessage = async () => {
+    if (!selected || !draft.trim()) return;
+    setBusy(true);
+    try {
+      await staffFetch(`/api/line/contacts/${encodeURIComponent(selected.id)}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({ text: draft }),
+      });
+      setDraft('');
+      await loadTimeline(selected.id, false);
+      await loadContacts();
+    } catch (sendError) {
+      setError(sendError instanceof Error ? sendError.message : '送信できませんでした。');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportCsv = async () => {
+    const params = new URLSearchParams();
+    params.set('format', 'csv');
+    if (kind !== 'all') params.set('kind', kind);
+    if (campus && campus !== 'ALL') params.set('campus', campus);
+    if (grade) params.set('grade', grade);
+    if (includeBlocked) params.set('includeBlocked', '1');
+    if (unreadOnly) params.set('unread', '1');
+    if (keyword) params.set('q', keyword);
+    const session = await supabase.auth.getSession();
+    const token = session.data.session?.access_token || '';
+    const response = await fetch(`/api/line/contacts?${params.toString()}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      setError(typeof payload.error === 'string' ? payload.error : 'CSVを出力できませんでした。');
+      return;
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'ylog_line_contacts.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2">
+        {TABS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setTab(item.id)}
+            className={tab === item.id
+              ? 'rounded-2xl bg-slate-900 px-4 py-2 text-xs font-black text-white'
+              : 'rounded-2xl border border-slate-200 bg-white px-4 py-2 text-xs font-black text-slate-600'}
+          >
+            {item.label}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={() => { void loadContacts(); if (selectedId) void loadTimeline(selectedId, false); }}
+          className="rounded-2xl border border-slate-200 bg-white px-4 py-2 text-xs font-black text-slate-600"
+        >
+          更新
+        </button>
+      </div>
+
+      {banner && <p className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs font-bold text-amber-800">{banner}</p>}
+      {error && error !== banner && <p className="rounded-2xl border border-red-200 bg-red-50 p-3 text-xs font-bold text-red-700">{error}</p>}
+
+      {tab === 'broadcast' && (
+        <div className="rounded-3xl border border-slate-200 bg-white p-6">
+          <p className="text-sm font-black text-slate-800">一斉配信は Phase 3 で準備中です。</p>
+        </div>
+      )}
+
+      {tab === 'list' && (
+        <div className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+              placeholder="表示名・管理メモ・生徒氏名/ID"
+              className="min-w-[220px] flex-1 rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold"
+            />
+            <select value={kind} onChange={(event) => setKind(event.target.value as 'all' | 'linked' | 'external')} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold">
+              <option value="all">すべて</option>
+              <option value="linked">連携済</option>
+              <option value="external">外部</option>
+            </select>
+            {role === 'admin' ? (
+              <select value={campus} onChange={(event) => setCampus(event.target.value)} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold">
+                <option value="ALL">全校舎</option>
+                {campuses.map((item) => <option key={item} value={item}>{item}</option>)}
+              </select>
+            ) : (
+              <span className="rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600">{viewerCampus || '自校舎'}</span>
+            )}
+            <select value={grade} onChange={(event) => setGrade(event.target.value)} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold">
+              <option value="">全学年</option>
+              {grades.map((item) => <option key={item} value={item}>{item}</option>)}
+            </select>
+            <label className="flex items-center gap-1 text-xs font-bold text-slate-600">
+              <input type="checkbox" checked={includeBlocked} onChange={(event) => setIncludeBlocked(event.target.checked)} />
+              ブロック表示
+            </label>
+            <label className="flex items-center gap-1 text-xs font-bold text-slate-600">
+              <input type="checkbox" checked={unreadOnly} onChange={(event) => setUnreadOnly(event.target.checked)} />
+              未読のみ
+            </label>
+            <button type="button" onClick={() => { void exportCsv(); }} className="rounded-2xl bg-emerald-600 px-3 py-2 text-xs font-black text-white">CSV出力</button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="px-2 py-2">相手</th>
+                  <th className="px-2 py-2">管理メモ</th>
+                  <th className="px-2 py-2">区分</th>
+                  <th className="px-2 py-2">紐付き生徒</th>
+                  <th className="px-2 py-2">校舎/学年</th>
+                  <th className="px-2 py-2">ステータス</th>
+                  <th className="px-2 py-2">未読</th>
+                  <th className="px-2 py-2">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {contacts.map((contact) => (
+                  <tr key={contact.id} className="border-b border-slate-100 align-top">
+                    <td className="px-2 py-2">
+                      <button type="button" onClick={() => openEditor(contact)} className="flex items-center gap-2 text-left">
+                        {contact.picture_url ? <img src={contact.picture_url} alt="" className="h-8 w-8 rounded-full object-cover" /> : <span className="h-8 w-8 rounded-full bg-slate-200" />}
+                        <span className="font-black text-slate-800">{contact.display_name || '名称未設定'}</span>
+                      </button>
+                    </td>
+                    <td className="px-2 py-2 font-bold text-slate-600">{contact.admin_label || '—'}</td>
+                    <td className="px-2 py-2">
+                      <span className={contact.contact_type === 'linked' ? 'rounded-full bg-emerald-50 px-2 py-1 font-black text-emerald-700' : 'rounded-full bg-slate-100 px-2 py-1 font-black text-slate-600'}>
+                        {relationLabel(contact)}
+                      </span>
+                    </td>
+                    <td className="px-2 py-2 font-bold text-slate-700">
+                      {contact.students.length === 0 ? '—' : contact.students.map((student) => `${student.name}（${student.student_id}）`).join('、')}
+                    </td>
+                    <td className="px-2 py-2 font-bold text-slate-600">
+                      {contact.students.length > 0
+                        ? contact.students.map((student) => [student.branch_id, student.grade].filter(Boolean).join('/')).join('、')
+                        : (contact.branch_hint || '未分類')}
+                    </td>
+                    <td className="px-2 py-2 font-bold text-slate-600">{contact.status || '—'}</td>
+                    <td className="px-2 py-2 font-black text-slate-800">{contact.unread_count || ''}</td>
+                    <td className="px-2 py-2">
+                      <div className="flex flex-wrap gap-1">
+                        {contact.isLocked && (
+                          <button type="button" disabled={busy} onClick={() => { void unlockContact(contact); }} className="rounded-xl bg-amber-500 px-2 py-1 font-black text-white">ロック解除</button>
+                        )}
+                        <button type="button" onClick={() => openChat(contact)} className="rounded-xl bg-slate-900 px-2 py-1 font-black text-white">チャットを開く</button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {contacts.length === 0 && <p className="py-6 text-center text-xs font-bold text-slate-500">表示できる友だちはいません。</p>}
+          </div>
+        </div>
+      )}
+
+      {tab === 'chat' && (
+        <div className="grid min-h-[640px] grid-cols-[240px_260px_minmax(0,1fr)] gap-3">
+          <aside className="overflow-y-auto rounded-3xl border border-slate-200 bg-white p-3">
+            <input
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+              placeholder="チャット検索"
+              className="mb-2 w-full rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold"
+            />
+            <div className="space-y-1">
+              {contacts.map((contact) => (
+                <button
+                  key={contact.id}
+                  type="button"
+                  onClick={() => setSelectedId(contact.id)}
+                  className={selectedId === contact.id
+                    ? 'w-full rounded-2xl bg-slate-900 px-3 py-2 text-left text-white'
+                    : 'w-full rounded-2xl px-3 py-2 text-left hover:bg-slate-50'}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="truncate text-xs font-black">{contactTitle(contact)}</p>
+                    {contact.unread_count > 0 && <span className="rounded-full bg-emerald-500 px-1.5 text-[10px] font-black text-white">{contact.unread_count}</span>}
+                  </div>
+                  <p className={selectedId === contact.id ? 'text-[10px] font-bold text-slate-200' : 'text-[10px] font-bold text-slate-400'}>{formatTime(contact.last_message_at)}</p>
+                </button>
+              ))}
+            </div>
+          </aside>
+
+          <section className="rounded-3xl border border-slate-200 bg-white p-4">
+            {selected ? (
+              <div className="space-y-3">
+                <div className="flex items-center gap-3">
+                  {selected.picture_url ? <img src={selected.picture_url} alt="" className="h-12 w-12 rounded-full object-cover" /> : <span className="h-12 w-12 rounded-full bg-slate-200" />}
+                  <div>
+                    <p className="text-sm font-black text-slate-900">{selected.display_name || '名称未設定'}</p>
+                    <p className="text-[11px] font-bold text-slate-500">{selected.admin_label || '管理メモなし'}</p>
+                  </div>
+                </div>
+                <p className="text-xs font-bold text-slate-600">ステータス: {selected.status || '未設定'}</p>
+                <div className="space-y-1">
+                  {selected.students.map((student) => (
+                    <p key={student.student_id} className="text-xs font-bold text-slate-700">
+                      {student.name} / {student.grade} / {student.branch_id} / {student.relation_type === 'guardian' ? '保護者' : '生徒'}
+                    </p>
+                  ))}
+                </div>
+                {selected.isLocked && (
+                  <button type="button" disabled={busy} onClick={() => { void unlockContact(selected); }} className="rounded-2xl bg-amber-500 px-3 py-2 text-xs font-black text-white">ロック解除</button>
+                )}
+                <button type="button" onClick={() => openEditor(selected)} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-black text-slate-700">メモ・紐付けを編集</button>
+                {onOpenInterview && (
+                  <button type="button" onClick={onOpenInterview} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-black text-slate-700">三者面談ボード</button>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs font-bold text-slate-500">左の一覧から相手を選んでください。</p>
+            )}
+          </section>
+
+          <section className="flex min-h-[640px] flex-col rounded-3xl border border-slate-200 bg-slate-50">
+            <div className="flex-1 space-y-2 overflow-y-auto p-4">
+              {timeline.map((item) => (
+                <div key={item.id} className={item.direction === 'outbound' ? 'flex justify-end' : 'flex justify-start'}>
+                  <div className={item.kind === 'broadcast'
+                    ? 'max-w-[80%] rounded-2xl border border-sky-200 bg-sky-50 px-3 py-2'
+                    : item.direction === 'outbound'
+                      ? 'max-w-[80%] rounded-2xl bg-emerald-600 px-3 py-2 text-white'
+                      : 'max-w-[80%] rounded-2xl border border-slate-200 bg-white px-3 py-2'}
+                  >
+                    {item.kind === 'broadcast' && <p className="mb-1 text-[10px] font-black text-sky-700">一斉配信 {item.title}</p>}
+                    <p className="whitespace-pre-wrap text-xs font-bold">{item.body}</p>
+                    <p className={item.direction === 'outbound' && item.kind !== 'broadcast' ? 'mt-1 text-[10px] font-bold text-emerald-100' : 'mt-1 text-[10px] font-bold text-slate-400'}>{formatTime(item.created_at)}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="border-t border-slate-200 bg-white p-3">
+              <textarea
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                    event.preventDefault();
+                    void sendMessage();
+                  }
+                }}
+                placeholder="本文を入力（Enterで改行、Ctrl+Enterで送信）"
+                className="h-24 w-full rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold"
+              />
+              <button
+                type="button"
+                disabled={busy || !selected || !lineReady}
+                onClick={() => { void sendMessage(); }}
+                className="mt-2 rounded-2xl bg-emerald-600 px-4 py-2 text-xs font-black text-white disabled:opacity-50"
+              >
+                送信
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {editing && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="w-full max-w-lg space-y-3 rounded-3xl bg-white p-5">
+            <p className="text-sm font-black text-slate-900">{editing.display_name || '友だち編集'}</p>
+            <label className="block text-xs font-bold text-slate-600">
+              管理メモ
+              <input value={editLabel} onChange={(event) => setEditLabel(event.target.value)} className="mt-1 w-full rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
+            </label>
+            {editing.contact_type === 'external' && (
+              <label className="block text-xs font-bold text-slate-600">
+                校舎分類
+                <input
+                  value={editHint}
+                  onChange={(event) => setEditHint(event.target.value)}
+                  disabled={role === 'teacher' && !editing.branch_hint}
+                  className="mt-1 w-full rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold"
+                />
+              </label>
+            )}
+            <label className="block text-xs font-bold text-slate-600">
+              ステータス
+              <select value={editStatus} onChange={(event) => setEditStatus(event.target.value)} className="mt-1 w-full rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold">
+                <option value="">未設定</option>
+                <option value="外部">外部</option>
+                <option value="体験">体験</option>
+                <option value="塾生">塾生</option>
+              </select>
+            </label>
+            <div className="space-y-2">
+              <p className="text-xs font-black text-slate-700">紐付き生徒</p>
+              {editing.students.map((student) => (
+                <div key={student.student_id} className="flex items-center justify-between rounded-2xl border border-slate-200 px-3 py-2">
+                  <p className="text-xs font-bold">{student.name}（{student.student_id}）</p>
+                  <button type="button" disabled={busy} onClick={() => { void removeLink(student.student_id); }} className="text-xs font-black text-red-600">解除</button>
+                </div>
+              ))}
+              <div className="flex gap-2">
+                <input value={linkStudentId} onChange={(event) => setLinkStudentId(event.target.value)} placeholder="生徒ID" className="flex-1 rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
+                <select value={linkRelation} onChange={(event) => setLinkRelation(event.target.value as 'student' | 'guardian')} className="rounded-2xl border border-slate-200 px-2 py-2 text-xs font-bold">
+                  <option value="student">生徒</option>
+                  <option value="guardian">保護者</option>
+                </select>
+                <button type="button" disabled={busy} onClick={() => { void addLink(); }} className="rounded-2xl bg-slate-900 px-3 py-2 text-xs font-black text-white">紐付け</button>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setEditing(null)} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-black text-slate-600">閉じる</button>
+              <button type="button" disabled={busy} onClick={() => { void saveEditor(); }} className="rounded-2xl bg-slate-900 px-3 py-2 text-xs font-black text-white">保存</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

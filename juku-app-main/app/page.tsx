@@ -13,6 +13,7 @@ import StudentVideoArchive from '@/components/StudentVideoArchive';
 import ExamUniversitySearch from '@/components/ExamUniversitySearch';
 import ExamStudentHub from '@/components/ExamStudentHub';
 import ExamInterviewBoard from '@/components/ExamInterviewBoard';
+import LineContactAdmin from '@/components/LineContactAdmin';
 import { queryOpensExamHub } from '@/lib/examClient';
 import { SCHEDULE_CATEGORY_MAP, scheduleCategoryFromInput, scheduleCategorySetting, type ScheduleCategoryId } from '@/constants/schedule';
 import { SUBJECT_CODES, SUBJECT_CONFIG, SUBJECT_MAP, isSubjectCode, subjectCodeFromInput, subjectLabel, subjectSetting, type SubjectCode } from '@/constants/subjects';
@@ -1283,7 +1284,8 @@ export type ActiveTab =
   | 'progress'
   | 'video_archive'
   | 'exams'
-  | 'exam_interview';
+  | 'exam_interview'
+  | 'line_contacts';
 
 export interface CsvRowError {
   rowNumber: number;
@@ -8598,6 +8600,7 @@ function SkeletonLoader() {
               { id: 'video_archive', label: '授業動画管理', icon: '🎬' },
               { id: 'exams', label: '大学別入試データ', icon: '🏫' },
               { id: 'exam_interview', label: '三者面談ボード', icon: '📝' },
+              { id: 'line_contacts', label: 'LINE連絡', icon: '💬' },
               { id: 'progress', label: '教室別・生徒学習進捗', icon: '🏫' },
               { id: 'logs', label: '生徒別 学習ログ詳細', icon: '📊' },
             ].map((item) => (
@@ -8684,6 +8687,7 @@ function SkeletonLoader() {
               {activeTab === 'video_archive' && '授業動画管理'}
               {activeTab === 'exams' && '大学別入試データ'}
               {activeTab === 'exam_interview' && '三者面談ボード（受験プラン）'}
+              {activeTab === 'line_contacts' && 'LINE連絡'}
               {activeTab === 'progress' && '教室別・生徒学習進捗'}
               {activeTab === 'logs' && '生徒別 学習ログ詳細'}
             </h2>
@@ -9353,6 +9357,10 @@ function SkeletonLoader() {
 
             {activeTab === 'exam_interview' && (
               <ExamInterviewBoard />
+            )}
+
+            {activeTab === 'line_contacts' && (
+              <LineContactAdmin onOpenInterview={() => setActiveTab('exam_interview')} />
             )}
 
             {/* TAB 5. 教材マスタ (各教科テーマカラー対応) */}
@@ -10458,7 +10466,7 @@ function SkeletonLoader() {
                 ログアウト
               </button>
             </div>
-            <section className={`bg-white rounded-2xl border border-amber-200 shadow-sm overflow-hidden ${activeTab === 'video_archive' || activeTab === 'exams' ? 'hidden' : ''}`}>
+            <section className={`bg-white rounded-2xl border border-amber-200 shadow-sm overflow-hidden ${activeTab === 'video_archive' || activeTab === 'exams' || activeTab === 'line_contacts' ? 'hidden' : ''}`}>
               <button
                 type="button"
                 onClick={() => {
