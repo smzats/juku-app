@@ -10,6 +10,7 @@ import CyberTimeAttack from '@/components/CyberTimeAttack';
 import IsbnBarcodeScanner from '@/components/IsbnBarcodeScanner';
 import VideoArchiveAdmin from '@/components/VideoArchiveAdmin';
 import StudentVideoArchive from '@/components/StudentVideoArchive';
+import ExamUniversitySearch from '@/components/ExamUniversitySearch';
 import { SCHEDULE_CATEGORY_MAP, scheduleCategoryFromInput, scheduleCategorySetting, type ScheduleCategoryId } from '@/constants/schedule';
 import { SUBJECT_CODES, SUBJECT_CONFIG, SUBJECT_MAP, isSubjectCode, subjectCodeFromInput, subjectLabel, subjectSetting, type SubjectCode } from '@/constants/subjects';
 export type { ScheduleCategoryId };
@@ -1277,7 +1278,8 @@ export type ActiveTab =
   | 'materials'
   | 'logs'
   | 'progress'
-  | 'video_archive';
+  | 'video_archive'
+  | 'exams';
 
 export interface CsvRowError {
   rowNumber: number;
@@ -5351,7 +5353,11 @@ export default function Page() {
       setCurrentUser(signedIn);
       const returnToVideos = typeof window !== 'undefined' && window.sessionStorage.getItem('juku_student_video_return') === 'video_archive';
       if (returnToVideos) window.sessionStorage.removeItem('juku_student_video_return');
-      setActiveTab(role === 'student' ? (returnToVideos ? 'video_archive' : 'schedule_planner') : 'dashboard');
+      const returnToStudentExams = typeof window !== 'undefined' && window.sessionStorage.getItem('juku_student_exam_return') === 'exams';
+      if (returnToStudentExams) window.sessionStorage.removeItem('juku_student_exam_return');
+      const returnToStaffExams = typeof window !== 'undefined' && window.sessionStorage.getItem('juku_staff_exam_return') === 'exams';
+      if (returnToStaffExams) window.sessionStorage.removeItem('juku_staff_exam_return');
+      setActiveTab(role === 'student' ? (returnToVideos ? 'video_archive' : returnToStudentExams ? 'exams' : 'schedule_planner') : (returnToStaffExams ? 'exams' : 'dashboard'));
     }).catch(() => {
       if (active) setConnectionError('通信エラーが発生しました');
     }).finally(() => {
@@ -8513,12 +8519,13 @@ function SkeletonLoader() {
       mission: composerMission,
     };
   }
-  const studentNav: { id: ActiveTab; label: string; icon: string }[] = [
-    { id: 'schedule_planner', label: '今日のスケジュール', icon: '📅' },
-    { id: 'dashboard', label: 'ログ・集計', icon: '📊' },
-    { id: 'materials', label: 'マイ教材', icon: '📚' },
-    { id: 'logs', label: '週スケジュール登録', icon: '🗓️' },
-    { id: 'video_archive', label: '授業動画', icon: '🎬' },
+  const studentNav: { id: ActiveTab; label: string; shortLabel: string; icon: string }[] = [
+    { id: 'schedule_planner', label: '今日のスケジュール', shortLabel: '予定', icon: '📅' },
+    { id: 'dashboard', label: 'ログ・集計', shortLabel: 'ログ', icon: '📊' },
+    { id: 'materials', label: 'マイ教材', shortLabel: '教材', icon: '📚' },
+    { id: 'logs', label: '週スケジュール登録', shortLabel: '週予定', icon: '🗓️' },
+    { id: 'video_archive', label: '授業動画', shortLabel: '動画', icon: '🎬' },
+    { id: 'exams', label: '受験・入試', shortLabel: '入試', icon: '🏫' },
   ];
 
   function renderAdminScreen(currentUser: User) {
@@ -8582,6 +8589,7 @@ function SkeletonLoader() {
               ...(currentUser.role === 'admin' ? [{ id: 'teachers', label: '所属教師・管理者一覧', icon: '👨‍🏫' }] : []),
               { id: 'materials', label: '教材マスタ', icon: '📚' },
               { id: 'video_archive', label: '授業動画管理', icon: '🎬' },
+              { id: 'exams', label: '大学別入試データ', icon: '🏫' },
               { id: 'progress', label: '教室別・生徒学習進捗', icon: '🏫' },
               { id: 'logs', label: '生徒別 学習ログ詳細', icon: '📊' },
             ].map((item) => (
@@ -8666,6 +8674,7 @@ function SkeletonLoader() {
               {activeTab === 'student_detail' && `生徒個人カルテ & 科目別成長チャート (${selectedStudent?.name || '未選択'})`}
               {activeTab === 'materials' && '教材マスタ'}
               {activeTab === 'video_archive' && '授業動画管理'}
+              {activeTab === 'exams' && '大学別入試データ'}
               {activeTab === 'progress' && '教室別・生徒学習進捗'}
               {activeTab === 'logs' && '生徒別 学習ログ詳細'}
             </h2>
@@ -9324,6 +9333,10 @@ function SkeletonLoader() {
                   return session.data.session?.access_token || '';
                 }}
               />
+            )}
+
+            {activeTab === 'exams' && (
+              <ExamUniversitySearch returnTarget="staff" />
             )}
 
             {/* TAB 5. 教材マスタ (各教科テーマカラー対応) */}
@@ -10429,7 +10442,7 @@ function SkeletonLoader() {
                 ログアウト
               </button>
             </div>
-            <section className={`bg-white rounded-2xl border border-amber-200 shadow-sm overflow-hidden ${activeTab === 'video_archive' ? 'hidden' : ''}`}>
+            <section className={`bg-white rounded-2xl border border-amber-200 shadow-sm overflow-hidden ${activeTab === 'video_archive' || activeTab === 'exams' ? 'hidden' : ''}`}>
               <button
                 type="button"
                 onClick={() => {
@@ -10478,14 +10491,14 @@ function SkeletonLoader() {
                 </div>
               )}
             </section>
-            <div className={`bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm flex items-center gap-3 ${activeTab === 'schedule_planner' || activeTab === 'video_archive' ? 'hidden' : ''}`}>
+            <div className={`bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm flex items-center gap-3 ${activeTab === 'schedule_planner' || activeTab === 'video_archive' || activeTab === 'exams' ? 'hidden' : ''}`}>
               <img src="/logo.png" alt="Y Log" className="w-10 h-10 object-contain" />
               <div className="min-w-0 flex-1">
                 <div className="font-black text-slate-900 truncate">{currentUser.name}</div>
                 <div className="text-[11px] font-bold text-slate-400">連続 {studyStreakDays} 日</div>
               </div>
             </div>
-            <nav className="hidden md:grid grid-cols-5 gap-2">
+            <nav className="hidden md:grid grid-cols-6 gap-2">
               {studentNav.map((item) => (
                 <button
                   key={item.id}
@@ -10977,6 +10990,10 @@ function SkeletonLoader() {
               />
             )}
 
+            {activeTab === 'exams' && (
+              <ExamUniversitySearch returnTarget="student" />
+            )}
+
             {/* TAB 3. 生徒一覧 */}
             
 
@@ -11409,7 +11426,7 @@ function SkeletonLoader() {
       )}
 
       
-        <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 px-1 pt-1 pb-[max(0.4rem,env(safe-area-inset-bottom))] grid grid-cols-5">
+        <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 px-1 pt-1 pb-[max(0.4rem,env(safe-area-inset-bottom))] grid grid-cols-6">
           {studentNav.map((item) => (
             <button
               key={item.id}
@@ -11420,7 +11437,7 @@ function SkeletonLoader() {
               }`}
             >
               <span className="block text-lg leading-none">{item.icon}</span>
-              <span className="block mt-1">{item.label}</span>
+              <span className="block mt-1">{item.shortLabel}</span>
             </button>
           ))}
         </nav>
