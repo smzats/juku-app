@@ -1,0 +1,116 @@
+import { createHmac, timingSafeEqual } from 'crypto';
+
+export type LineProfile = {
+  displayName: string;
+  pictureUrl: string;
+};
+
+export type LinePushResult = {
+  ok: boolean;
+  error: string | null;
+};
+
+function channelAccessToken(): string {
+  return process.env.LINE_CHANNEL_ACCESS_TOKEN || '';
+}
+
+function channelSecret(): string {
+  return process.env.LINE_CHANNEL_SECRET || '';
+}
+
+export function lineEnvStatus(): { secret: boolean; accessToken: boolean; liffId: boolean; loginChannelId: boolean } {
+  return {
+    secret: Boolean(channelSecret()),
+    accessToken: Boolean(channelAccessToken()),
+    liffId: Boolean(process.env.NEXT_PUBLIC_LINE_LIFF_ID),
+    loginChannelId: Boolean(process.env.LINE_LOGIN_CHANNEL_ID),
+  };
+}
+
+export function verifyLineSignature(rawBody: string, signature: string | null): boolean {
+  const secret = channelSecret();
+  if (!secret || !signature) return false;
+  const digest = createHmac('sha256', secret).update(rawBody).digest('base64');
+  const expected = Buffer.from(digest);
+  const incoming = Buffer.from(signature);
+  if (expected.length !== incoming.length) return false;
+  return timingSafeEqual(expected, incoming);
+}
+
+export async function verifyLiffIdToken(idToken: string): Promise<{ lineUserId: string } | { error: string; status: number }> {
+  const clientId = process.env.LINE_LOGIN_CHANNEL_ID || '';
+  if (!clientId) return { error: 'LINEログインの設定が不足しています。', status: 503 };
+  if (!idToken) return { error: 'LINEのログインを確認できませんでした。', status: 401 };
+
+  const body = new URLSearchParams();
+  body.set('id_token', idToken);
+  body.set('client_id', clientId);
+  const response = await fetch('https://api.line.me/oauth2/v2.1/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body,
+  });
+  const payload = await response.json().catch(() => ({})) as { iss?: unknown; sub?: unknown; aud?: unknown; exp?: unknown };
+  const lineUserId = typeof payload.sub === 'string' ? payload.sub.trim() : '';
+  const audience = typeof payload.aud === 'string' ? payload.aud.trim() : '';
+  const issuer = typeof payload.iss === 'string' ? payload.iss.trim() : '';
+  const expiresAt = typeof payload.exp === 'number' ? payload.exp : Number(payload.exp);
+  if (
+    !response.ok
+    || !lineUserId
+    || audience !== clientId
+    || issuer !== 'https://access.line.me'
+    || !Number.isFinite(expiresAt)
+    || expiresAt * 1000 <= Date.now()
+  ) {
+    return { error: 'LINEのログインを確認できませんでした。', status: 401 };
+  }
+  return { lineUserId };
+}
+
+export async function getLineProfile(lineUserId: string): Promise<LineProfile | null> {
+  const token = channelAccessToken();
+  if (!token || !lineUserId) return null;
+  try {
+    const response = await fetch(`https://api.line.me/v2/bot/profile/${encodeURIComponent(lineUserId)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) return null;
+    const payload = await response.json().catch(() => ({})) as { displayName?: unknown; pictureUrl?: unknown };
+    return {
+      displayName: typeof payload.displayName === 'string' ? payload.displayName : '',
+      pictureUrl: typeof payload.pictureUrl === 'string' ? payload.pictureUrl : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function postLineMessage(path: string, body: unknown): Promise<LinePushResult> {
+  const token = channelAccessToken();
+  if (!token) return { ok: false, error: 'LINEの送信設定が不足しています。' };
+  const response = await fetch(`https://api.line.me${path}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  if (response.ok) return { ok: true, error: null };
+  return { ok: false, error: 'LINEへの送信に失敗しました。' };
+}
+
+export function sendLinePushMessage(lineUserId: string, text: string): Promise<LinePushResult> {
+  return postLineMessage('/v2/bot/message/push', {
+    to: lineUserId,
+    messages: [{ type: 'text', text }],
+  });
+}
+
+export function sendLineReplyMessage(replyToken: string, text: string): Promise<LinePushResult> {
+  return postLineMessage('/v2/bot/message/reply', {
+    replyToken,
+    messages: [{ type: 'text', text }],
+  });
+}

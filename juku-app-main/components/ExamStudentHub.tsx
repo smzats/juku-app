@@ -14,6 +14,31 @@ import { ALERT_THEME } from '@/lib/examTheme';
 import { examHubHref, fetchExamApi, readExamHubQuery, type ExamHubTab } from '@/lib/examClient';
 import type { StudentExamPlanView } from '@/lib/examTypes';
 
+const LINE_ACTING_KEY = 'juku_line_acting';
+
+type LineActing = {
+  actingViaLine: boolean;
+  relationType: 'student' | 'guardian';
+  studentName: string;
+  siblingCount: number;
+};
+
+function readLineActing(): LineActing | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const parsed = JSON.parse(window.sessionStorage.getItem(LINE_ACTING_KEY) || 'null') as Partial<LineActing> | null;
+    if (!parsed?.actingViaLine) return null;
+    return {
+      actingViaLine: true,
+      relationType: parsed.relationType === 'guardian' ? 'guardian' : 'student',
+      studentName: typeof parsed.studentName === 'string' ? parsed.studentName : '',
+      siblingCount: Number(parsed.siblingCount) || 1,
+    };
+  } catch {
+    return null;
+  }
+}
+
 const TABS: Array<{ id: ExamHubTab; label: string }> = [
   { id: 'search', label: '大学を探す' },
   { id: 'calendar', label: 'マイ受験カレンダー' },
@@ -42,6 +67,7 @@ export default function ExamStudentHub({
   const [loading, setLoading] = useState(false);
   const [detail, setDetail] = useState<HubDetail | null>(null);
   const [searchDetailTab, setSearchDetailTab] = useState<ExamDetailTab>('subjects');
+  const [lineActing, setLineActing] = useState<LineActing | null>(null);
 
   const plansPath = planStudentId
     ? `/api/exams/plans?studentId=${encodeURIComponent(planStudentId)}`
@@ -58,6 +84,10 @@ export default function ExamStudentHub({
       })
       .finally(() => setLoading(false));
   };
+
+  useEffect(() => {
+    setLineActing(readLineActing());
+  }, []);
 
   useEffect(() => {
     if (embedded) return;
@@ -103,6 +133,14 @@ export default function ExamStudentHub({
 
   return (
     <div className={wide ? 'mx-auto max-w-5xl space-y-3' : 'space-y-3'}>
+      {lineActing?.actingViaLine && lineActing.relationType === 'guardian' && (
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2">
+          <p className="text-[11px] font-bold text-slate-600">保護者操作中 {lineActing.studentName}</p>
+          {lineActing.siblingCount > 1 && (
+            <a href="/line/link" className="shrink-0 text-[11px] font-black text-slate-700">お子さま切替</a>
+          )}
+        </div>
+      )}
       <div data-exam-sticky-bar="" className="sticky top-0 z-30 border-b border-slate-200 bg-white print:static">
         <div className="grid grid-cols-3 gap-1.5 px-0 py-1.5">
           {TABS.map((item) => (
