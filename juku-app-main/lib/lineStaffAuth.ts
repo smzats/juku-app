@@ -63,3 +63,15 @@ export async function requireLineStaff(request: Request): Promise<
 
   return { admin, callerId, role: 'admin', campus: textCell(staff?.branch_id) };
 }
+
+export async function requireLineAdmin(request: Request): Promise<
+  | { error: NextResponse }
+  | { admin: SupabaseClient; callerId: string; role: 'admin'; campus: string }
+> {
+  const auth = await requireLineStaff(request);
+  if ('error' in auth) return auth;
+  if (auth.role !== 'admin') {
+    return { error: NextResponse.json({ error: '管理者のみ利用できます。' }, { status: 403 }) };
+  }
+  return { admin: auth.admin, callerId: auth.callerId, role: 'admin', campus: auth.campus };
+}

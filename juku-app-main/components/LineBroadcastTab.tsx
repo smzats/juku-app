@@ -106,12 +106,21 @@ export default function LineBroadcastTab({
 
   const loadPreview = useCallback(async () => {
     try {
-      const payload = await staffJson<{ recipient_count: number; options: FilterOptions }>(
-        '/api/line/broadcasts/preview',
-        { method: 'POST', body: JSON.stringify({ targetFilter }) },
-      );
-      setCount(Number(payload.recipient_count || 0) || 0);
+      const session = await supabase.auth.getSession();
+      const token = session.data.session?.access_token || '';
+      if (!token) throw new Error('ログインし直してください。');
+      const response = await fetch('/api/line/broadcasts/preview', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetFilter }),
+      });
+      const payload = await response.json().catch(() => ({}));
       if (payload.options) setOptions(payload.options);
+      setCount(Number(payload.recipient_count || 0) || 0);
+      if (!response.ok) {
+        setBanner(typeof payload.error === 'string' ? payload.error : '対象人数を取得できませんでした。');
+        return;
+      }
       setBanner('');
     } catch (previewError) {
       setCount(0);
@@ -169,6 +178,17 @@ export default function LineBroadcastTab({
     } finally {
       setBusy(false);
     }
+  };
+
+  const filterSelectClass = filter.allInScope
+    ? 'rounded-2xl border border-slate-200 bg-slate-100 px-3 py-2 text-xs font-bold text-slate-400 cursor-not-allowed'
+    : 'rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700';
+
+  const historyStatus = (item: BroadcastHistory) => {
+    if (item.status === 'failed' && item.recipient_count > 0) return `一部失敗（${item.recipient_count}人送信済）`;
+    if (item.status === 'failed') return '送信失敗';
+    if (item.status === 'sent') return '送信済';
+    return item.status || '下書き';
   };
 
   const sendBroadcast = async () => {
@@ -231,10 +251,13 @@ export default function LineBroadcastTab({
       <section className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4">
         <label className="flex items-center gap-2 text-xs font-bold text-slate-700">
           <input type="checkbox" checked={filter.allInScope} onChange={(event) => setFilter((current) => ({ ...current, allInScope: event.target.checked }))} />
-          全員に配信（管轄内・ブロック除く）
+          全員に配信（選択校舎内・ブロック除く）
         </label>
+        {filter.allInScope && (
+          <p className="text-[11px] font-bold text-slate-500">※チェックを外すと区分・学年・クラス等で絞り込めます</p>
+        )}
         <div className="flex flex-wrap gap-2">
-          <select disabled={filter.allInScope} value={filter.kind} onChange={(event) => setFilter((current) => ({ ...current, kind: event.target.value as BroadcastFilter['kind'] }))} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold">
+          <select disabled={filter.allInScope} value={filter.kind} onChange={(event) => setFilter((current) => ({ ...current, kind: event.target.value as BroadcastFilter['kind'] }))} className={filterSelectClass}>
             <option value="all">区分すべて</option>
             <option value="external">外部</option>
             <option value="student">生徒</option>
@@ -249,23 +272,32 @@ export default function LineBroadcastTab({
           ) : (
             <span className="rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600">{viewerCampus || '自校舎'}</span>
           )}
-          <select disabled={filter.allInScope} value={filter.grade} onChange={(event) => setFilter((current) => ({ ...current, grade: event.target.value }))} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold">
+          <select disabled={filter.allInScope} value={filter.grade} onChange={(event) => setFilter((current) => ({ ...current, grade: event.target.value }))} className={filterSelectClass}>
             <option value="">全学年</option>
             {options.grades.map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
-          <select disabled={filter.allInScope} value={filter.english} onChange={(event) => setFilter((current) => ({ ...current, english: event.target.value }))} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold">
+          <select disabled={filter.allInScope} value={filter.english} onChange={(event) => setFilter((current) => ({ ...current, english: event.target.value }))} className={filterSelectClass}>
             <option value="">英語クラスすべて</option>
             {options.english.map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
-          <select disabled={filter.allInScope} value={filter.math} onChange={(event) => setFilter((current) => ({ ...current, math: event.target.value }))} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold">
+          <select disabled={filter.allInScope} value={filter.math} onChange={(event) => setFilter((current) => ({ ...current, math: event.target.value }))} className={filterSelectClass}>
             <option value="">数学クラスすべて</option>
             {options.math.map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
-          <select disabled={filter.allInScope} value={filter.status} onChange={(event) => setFilter((current) => ({ ...current, status: event.target.value }))} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold">
+          <select disabled={filter.allInScope} value={filter.status} onChange={(event) => setFilter((current) => ({ ...current, status: event.target.value }))} className={filterSelectClass}>
             <option value="">ステータスすべて</option>
             {options.statuses.map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
         </div>
+        {!filter.allInScope && options.grades.length === 0 && (
+          <p className="text-[11px] font-bold text-slate-500">学年の候補はまだありません。管轄内の生徒データが入ると選べます。</p>
+        )}
+        {!filter.allInScope && options.english.length === 0 && (
+          <p className="text-[11px] font-bold text-slate-500">英語クラスの候補はまだありません。</p>
+        )}
+        {!filter.allInScope && options.math.length === 0 && (
+          <p className="text-[11px] font-bold text-slate-500">数学クラスの候補はまだありません。</p>
+        )}
         <p className="text-sm font-black text-slate-800">配信対象：{count}人（重複排除・ブロック除く）</p>
         <button
           type="button"
@@ -282,7 +314,7 @@ export default function LineBroadcastTab({
         <div className="space-y-2">
           {history.map((item) => (
             <div key={item.id} className="rounded-2xl border border-slate-100 px-3 py-2">
-              <p className="text-xs font-black text-slate-800">{item.title || '無題'} / {item.status} / {item.recipient_count}人</p>
+              <p className="text-xs font-black text-slate-800">{item.title || '無題'} / {historyStatus(item)} / {item.recipient_count}人</p>
               <p className="text-[11px] font-bold text-slate-500">{item.sent_at || item.created_at} {item.media_path ? '・画像あり' : ''}</p>
               <p className="mt-1 text-xs font-bold text-slate-600">{item.body.slice(0, 80) || '（本文なし）'}</p>
             </div>

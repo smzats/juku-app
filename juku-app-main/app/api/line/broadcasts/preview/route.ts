@@ -20,6 +20,8 @@ export async function POST(request: Request) {
   if (resolved.error) {
     return NextResponse.json({
       error: resolved.missingSchema ? 'LINE連携のテーブルが未作成です。SQLを実行してください。' : resolved.error,
+      recipient_count: 0,
+      options: resolved.options,
     }, { status: resolved.missingSchema ? 503 : 500 });
   }
 

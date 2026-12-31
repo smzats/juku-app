@@ -30,10 +30,14 @@ type ContactRow = {
 
 type StudentClassRow = {
   id?: unknown;
+  grade?: unknown;
+  branch_id?: unknown;
   english?: unknown;
   math?: unknown;
   is_pending_delete?: unknown;
 };
+
+const FIXED_STATUSES = ['外部', '体験', '塾生'];
 
 function text(value: unknown): string {
   return value == null ? '' : String(value).trim();
@@ -71,55 +75,58 @@ export async function resolveBroadcastTargets(
   error: string | null;
   missingSchema: boolean;
 }> {
-  const loaded = await loadStaffContacts(admin, role, staffCampus);
-  if (loaded.error) {
-    return {
-      targets: [],
-      options: { campuses: [], grades: [], english: [], math: [], statuses: [] },
-      error: loaded.error,
-      missingSchema: loaded.missingSchema,
-    };
-  }
-
-  const students = await fetchAllRows<StudentClassRow>(admin, 'students', 'id,english,math,is_pending_delete');
+  const students = await fetchAllRows<StudentClassRow>(admin, 'students', 'id,grade,branch_id,english,math,is_pending_delete');
   if (students.error) {
     return {
       targets: [],
-      options: { campuses: loaded.campuses, grades: [], english: [], math: [], statuses: [] },
+      options: { campuses: [], grades: [], english: [], math: [], statuses: [...FIXED_STATUSES] },
       error: students.error,
       missingSchema: false,
     };
   }
   const classMap = new Map(students.rows.map((row) => [text(row.id), row]));
+  const optionCampus = role === 'teacher' ? staffCampus : filter.campus;
+  const grades: string[] = [];
+  const english: string[] = [];
+  const math: string[] = [];
+  const statuses: string[] = [...FIXED_STATUSES];
+  for (const row of students.rows) {
+    if (row.is_pending_delete === true) continue;
+    if (optionCampus && text(row.branch_id) !== optionCampus) continue;
+    const grade = text(row.grade);
+    const englishClass = text(row.english);
+    const mathClass = text(row.math);
+    if (grade && !grades.includes(grade)) grades.push(grade);
+    if (englishClass && !english.includes(englishClass)) english.push(englishClass);
+    if (mathClass && !math.includes(mathClass)) math.push(mathClass);
+  }
+
+  const loaded = await loadStaffContacts(admin, role, staffCampus);
+  if (loaded.error) {
+    return {
+      targets: [],
+      options: { campuses: [], grades, english, math, statuses },
+      error: loaded.error,
+      missingSchema: loaded.missingSchema,
+    };
+  }
 
   const rawContacts = await fetchAllRows<ContactRow>(admin, 'line_contacts', 'id,line_user_id');
   if (rawContacts.error) {
     return {
       targets: [],
-      options: { campuses: loaded.campuses, grades: [], english: [], math: [], statuses: [] },
+      options: { campuses: loaded.campuses, grades, english, math, statuses },
       error: rawContacts.error,
       missingSchema: schemaMissing(rawContacts.error),
     };
   }
   const lineUserMap = new Map(rawContacts.rows.map((row) => [text(row.id), text(row.line_user_id)]));
 
-  const grades: string[] = [];
-  const english: string[] = [];
-  const math: string[] = [];
-  const statuses: string[] = [];
   const seenUsers = new Set<string>();
   const targets: BroadcastTarget[] = [];
 
   for (const contact of loaded.contacts) {
     if (contact.status && !statuses.includes(contact.status)) statuses.push(contact.status);
-    for (const student of contact.students) {
-      if (student.grade && !grades.includes(student.grade)) grades.push(student.grade);
-      const classes = classMap.get(student.student_id);
-      const englishClass = text(classes?.english);
-      const mathClass = text(classes?.math);
-      if (englishClass && !english.includes(englishClass)) english.push(englishClass);
-      if (mathClass && !math.includes(mathClass)) math.push(mathClass);
-    }
 
     if (contact.is_blocked) continue;
     if (!canAccessContact(role, staffCampus, contact, contact.students)) continue;

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import LineArchiveTab from '@/components/LineArchiveTab';
 import LineBroadcastTab from '@/components/LineBroadcastTab';
 import { supabase } from '@/lib/supabase';
 
@@ -38,7 +39,7 @@ type TimelineItem = {
   created_at: string;
 };
 
-type StaffTab = 'list' | 'chat' | 'broadcast';
+type StaffTab = 'list' | 'chat' | 'broadcast' | 'archive';
 
 const TABS: Array<{ id: StaffTab; label: string }> = [
   { id: 'list', label: '友だちリスト' },
@@ -88,7 +89,7 @@ export default function LineContactAdmin({
 
   useEffect(() => {
     const lineTab = new URLSearchParams(window.location.search).get('lineTab');
-    if (lineTab === 'chat' || lineTab === 'broadcast' || lineTab === 'list') setTab(lineTab);
+    if (lineTab === 'chat' || lineTab === 'broadcast' || lineTab === 'list' || lineTab === 'archive') setTab(lineTab);
   }, []);
 
   const changeTab = (next: StaffTab) => {
@@ -150,7 +151,11 @@ export default function LineContactAdmin({
         line_ready: boolean;
       }>(`/api/line/contacts?${params.toString()}`);
       setContacts(Array.isArray(payload.contacts) ? payload.contacts : []);
-      setRole(text(payload.role));
+      const nextRole = text(payload.role);
+      setRole(nextRole);
+      if (nextRole !== 'admin') {
+        setTab((current) => (current === 'archive' ? 'list' : current));
+      }
       setViewerCampus(text(payload.viewer_campus));
       setCampuses(Array.isArray(payload.campuses) ? payload.campuses : []);
       setLineReady(payload.line_ready !== false);
@@ -332,7 +337,7 @@ export default function LineContactAdmin({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
-        {TABS.map((item) => (
+        {[...TABS, ...(role === 'admin' ? [{ id: 'archive' as const, label: '保管・整理' }] : [])].map((item) => (
           <button
             key={item.id}
             type="button"
@@ -358,6 +363,10 @@ export default function LineContactAdmin({
 
       {tab === 'broadcast' && (
         <LineBroadcastTab role={role} viewerCampus={viewerCampus} />
+      )}
+
+      {tab === 'archive' && role === 'admin' && (
+        <LineArchiveTab />
       )}
 
       {tab === 'list' && (
