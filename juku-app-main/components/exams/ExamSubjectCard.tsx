@@ -473,7 +473,7 @@ function HolisticTable({ exam }: { exam: UniversityExam }) {
   );
 }
 
-export default function ExamSubjectCard({ exam }: { exam: UniversityExam }) {
+export default function ExamSubjectCard({ exam, footer }: { exam: UniversityExam; footer?: ReactNode }) {
   const details: ExamDetails = exam.details || {};
   const holistic = exam.selection_type === '総合型' || exam.selection_type === '学校推薦型';
   const ctRaw = maxScoreLabel(details.max_score_ct_raw, exam.max_score_ct);
@@ -544,6 +544,7 @@ export default function ExamSubjectCard({ exam }: { exam: UniversityExam }) {
           </>
         )}
       </div>
+      {footer ? <div className="border-t border-slate-200 px-3 py-2">{footer}</div> : null}
     </article>
   );
 }

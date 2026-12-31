@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import ExamPlanAddButton from '@/components/exams/ExamPlanAddButton';
 import ExamResultsPanel from '@/components/exams/ExamResultsPanel';
 import ExamScheduleCard from '@/components/exams/ExamScheduleCard';
 import ExamSubjectCard from '@/components/exams/ExamSubjectCard';
@@ -17,15 +18,16 @@ import {
 import {
   officialExamHref,
   SELECTION_TYPES,
+  isSelectionType,
   type ExamResultHistory,
   type SelectionType,
   type UniversityChange,
   type UniversityExam,
   type UniversityRecord,
 } from '@/lib/examTypes';
-import { consumeExamReturn, fetchExamApi } from '@/lib/examClient';
+import { consumeExamReturn, examHubHref, fetchExamApi } from '@/lib/examClient';
 
-type DetailTab = 'subjects' | 'schedule' | 'results';
+export type ExamDetailTab = 'subjects' | 'schedule' | 'results';
 
 type DetailResponse = {
   university: UniversityRecord;
@@ -37,7 +39,7 @@ type DetailResponse = {
   results_history?: ExamResultHistory[];
 };
 
-const DETAIL_TABS: Array<{ id: DetailTab; label: string; icon: typeof BookOpen }> = [
+export const EXAM_DETAIL_TABS: Array<{ id: ExamDetailTab; label: string; icon: typeof BookOpen }> = [
   { id: 'subjects', label: '受験科目', icon: BookOpen },
   { id: 'schedule', label: '受験日程', icon: Calendar },
   { id: 'results', label: '入試結果情報', icon: BarChart3 },
@@ -60,14 +62,75 @@ function sortExams(exams: UniversityExam[]): UniversityExam[] {
   });
 }
 
-export default function ExamUniversityDetail({ universityId }: { universityId: string }) {
+export type ExamUniversityDetailFocus = {
+  selection?: string;
+  examId?: string;
+  detailTab?: string;
+};
+
+type ExamCardAnchor = { examId: string } | { skip: true };
+
+let pendingExamCardAnchor: ExamCardAnchor | null = null;
+
+function examStickyMetrics(): { bottom: number; height: number } {
+  const sticky = document.querySelector('[data-exam-sticky-bar]') || document.querySelector('[data-exam-detail-tabs]');
+  if (!sticky) return { bottom: 0, height: 0 };
+  const rect = sticky.getBoundingClientRect();
+  return { bottom: rect.bottom, height: rect.height };
+}
+
+function examCardNodes(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>('[data-exam-card-id]'));
+}
+
+export function captureExamDetailCardAnchor() {
+  const { bottom: headerBottom } = examStickyMetrics();
+  const cards = examCardNodes();
+  const first = cards[0];
+  if (!first || first.getBoundingClientRect().top > headerBottom + 80) {
+    pendingExamCardAnchor = { skip: true };
+    return;
+  }
+  const current = cards.find((card) => card.getBoundingClientRect().bottom > headerBottom + 20);
+  const examId = current?.dataset.examCardId || '';
+  pendingExamCardAnchor = examId ? { examId } : { skip: true };
+}
+
+export default function ExamUniversityDetail({
+  universityId,
+  onBack,
+  embedded = false,
+  focus,
+  detailTab,
+  onDetailTabChange,
+  hideTabBar = false,
+}: {
+  universityId: string;
+  onBack?: () => void;
+  embedded?: boolean;
+  focus?: ExamUniversityDetailFocus;
+  detailTab?: ExamDetailTab;
+  onDetailTabChange?: (tab: ExamDetailTab) => void;
+  hideTabBar?: boolean;
+}) {
   const [data, setData] = useState<DetailResponse | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [selectionType, setSelectionType] = useState<SelectionType>('一般');
   const [faculty, setFaculty] = useState('すべて');
-  const [tab, setTab] = useState<DetailTab>('subjects');
+  const [internalTab, setInternalTab] = useState<ExamDetailTab>('subjects');
+  const tab = detailTab || internalTab;
+  const setTab = (next: ExamDetailTab) => {
+    if (next === tab) return;
+    captureExamDetailCardAnchor();
+    if (onDetailTabChange) onDetailTabChange(next);
+    else setInternalTab(next);
+  };
   const [changesOpen, setChangesOpen] = useState(false);
+  const [planExamIds, setPlanExamIds] = useState<string[]>([]);
+  const [canEditPlans, setCanEditPlans] = useState(false);
+  const [highlightExamId, setHighlightExamId] = useState('');
+  const highlightTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -76,10 +139,15 @@ export default function ExamUniversityDetail({ universityId }: { universityId: s
       .then((payload) => {
         if (!active) return;
         setData(payload);
-        const firstType = SELECTION_TYPES.find((type) => (payload.exam_counts_by_type?.[type] || 0) > 0) || '一般';
+        const params = new URLSearchParams(window.location.search);
+        const requestedType = focus?.selection || params.get('selection') || '';
+        const requestedTab = focus?.detailTab || params.get('detailTab');
+        const firstType = isSelectionType(requestedType) && (payload.exam_counts_by_type?.[requestedType] || 0) > 0
+          ? requestedType
+          : (SELECTION_TYPES.find((type) => (payload.exam_counts_by_type?.[type] || 0) > 0) || '一般');
         setSelectionType(firstType);
         setFaculty('すべて');
-        setTab('subjects');
+        if (!onDetailTabChange) setInternalTab(requestedTab === 'schedule' || requestedTab === 'results' ? requestedTab : 'subjects');
       })
       .catch((loadError) => {
         if (active) setError(loadError instanceof Error ? loadError.message : '大学データを取得できませんでした。');
@@ -87,10 +155,21 @@ export default function ExamUniversityDetail({ universityId }: { universityId: s
       .finally(() => {
         if (active) setLoading(false);
       });
+    void fetchExamApi<{ exam_ids?: string[]; role?: string }>('/api/exams/plans')
+      .then((payload) => {
+        if (!active) return;
+        setCanEditPlans(payload.role === 'student');
+        setPlanExamIds(Array.isArray(payload.exam_ids) ? payload.exam_ids : []);
+      })
+      .catch(() => {
+        if (!active) return;
+        setCanEditPlans(true);
+        setPlanExamIds([]);
+      });
     return () => {
       active = false;
     };
-  }, [universityId]);
+  }, [universityId, focus?.selection, focus?.detailTab, onDetailTabChange]);
 
   const faculties = useMemo(() => {
     if (!data) return [];
@@ -113,19 +192,70 @@ export default function ExamUniversityDetail({ universityId }: { universityId: s
   }, [data, selectionType, faculty]);
 
   const goBack = () => {
-    const target = consumeExamReturn();
-    if (target === 'student') {
-      window.sessionStorage.setItem('juku_student_exam_return', 'exams');
-      window.location.assign('/');
+    if (onBack) {
+      onBack();
       return;
     }
-    if (target === 'staff') {
-      window.sessionStorage.setItem('juku_staff_exam_return', 'exams');
-      window.location.assign('/');
-      return;
-    }
-    window.location.assign('/exams');
+    const state = consumeExamReturn();
+    const examTab = state.examTab === 'calendar' || state.examTab === 'subjects' ? state.examTab : 'search';
+    window.sessionStorage.setItem('juku_student_exam_return', 'exams');
+    window.sessionStorage.setItem('juku_staff_exam_return', 'exams');
+    window.sessionStorage.setItem('juku_exam_tab_return', examTab);
+    if (state.examMonth) window.sessionStorage.setItem('juku_exam_month_return', state.examMonth);
+    window.location.assign(examHubHref(examTab, state.examMonth));
   };
+
+  useEffect(() => {
+    if (!embedded || loading || focus?.examId) return;
+    const header = document.getElementById('exam-university-detail-header');
+    if (header) header.scrollIntoView({ block: 'start' });
+  }, [embedded, loading, universityId, focus?.examId]);
+
+  useEffect(() => {
+    pendingExamCardAnchor = null;
+    setHighlightExamId('');
+  }, [universityId]);
+
+  useEffect(() => {
+    const pending = pendingExamCardAnchor;
+    if (!pending) return;
+    if ('skip' in pending) {
+      pendingExamCardAnchor = null;
+      return;
+    }
+    const examId = pending.examId;
+    const frame = window.requestAnimationFrame(() => {
+      pendingExamCardAnchor = null;
+      const card = examCardNodes().find((node) => node.dataset.examCardId === examId);
+      if (!card) return;
+      const { height: headerHeight } = examStickyMetrics();
+      const rect = card.getBoundingClientRect();
+      window.scrollTo({
+        top: Math.max(0, window.scrollY + rect.top - headerHeight - 8),
+        behavior: 'instant',
+      });
+      setHighlightExamId(examId);
+      if (highlightTimerRef.current != null) window.clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightExamId('');
+        highlightTimerRef.current = null;
+      }, 600);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [tab]);
+
+  useEffect(() => () => {
+    pendingExamCardAnchor = null;
+    if (highlightTimerRef.current != null) window.clearTimeout(highlightTimerRef.current);
+  }, []);
+
+  useEffect(() => {
+    if (!data) return;
+    const examId = focus?.examId || new URLSearchParams(window.location.search).get('examId');
+    if (!examId) return;
+    const node = document.getElementById(`exam-${examId}`);
+    if (node) node.scrollIntoView({ block: 'center' });
+  }, [data, selectionType, tab, faculty, focus?.examId]);
 
   if (loading) {
     return <p className="py-10 text-center text-xs font-bold text-slate-500">大学データを読み込み中...</p>;
@@ -144,8 +274,8 @@ export default function ExamUniversityDetail({ universityId }: { universityId: s
   const history = Array.isArray(data.results_history) ? data.results_history : [];
 
   return (
-    <div className="mx-auto min-h-screen max-w-md bg-slate-50">
-      <header className="flex items-center justify-between gap-2 bg-white px-4 py-3">
+    <div className={embedded ? 'bg-slate-50' : 'mx-auto min-h-screen max-w-md bg-slate-50'}>
+      <header id="exam-university-detail-header" className={embedded ? 'flex scroll-mt-24 items-center justify-between gap-2 bg-white px-4 py-3' : 'flex items-center justify-between gap-2 bg-white px-4 py-3'}>
         <div className="flex min-w-0 items-center gap-1.5">
           <button type="button" onClick={goBack} aria-label="戻る" className="shrink-0 text-slate-600">
             <ChevronLeft className="h-5 w-5" />
@@ -232,29 +362,71 @@ export default function ExamUniversityDetail({ universityId }: { universityId: s
         </select>
       </div>
 
-      <div className="grid grid-cols-3 border-b border-slate-200 bg-white">
-        {DETAIL_TABS.map((item) => {
-          const Icon = item.icon;
-          const active = tab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              className={active
-                ? 'flex items-center justify-center gap-1.5 border-b-2 border-slate-900 py-2.5 text-xs font-bold text-slate-900'
-                : 'flex items-center justify-center gap-1.5 border-b-2 border-transparent py-2.5 text-xs font-semibold text-slate-400'}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {item.label}
-            </button>
-          );
-        })}
-      </div>
+      {!hideTabBar && (
+        <div data-exam-detail-tabs="" className="grid grid-cols-3 border-b border-slate-200 bg-white">
+          {EXAM_DETAIL_TABS.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={active
+                  ? 'flex items-center justify-center gap-1.5 border-b-2 border-slate-900 py-2.5 text-xs font-bold text-slate-900'
+                  : 'flex items-center justify-center gap-1.5 border-b-2 border-transparent py-2.5 text-xs font-semibold text-slate-400'}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div className="space-y-3 px-4 py-3">
-        {tab === 'subjects' && visibleExams.map((exam) => <ExamSubjectCard key={exam.id} exam={exam} />)}
-        {tab === 'schedule' && visibleExams.map((exam) => <ExamScheduleCard key={exam.id} exam={exam} />)}
+        {tab === 'subjects' && visibleExams.map((exam) => (
+          <div
+            key={exam.id}
+            id={`exam-${exam.id}`}
+            data-exam-card-id={exam.id}
+            className={highlightExamId === exam.id
+              ? 'rounded-2xl ring-2 ring-amber-300 ring-offset-2 ring-offset-slate-50 transition'
+              : 'rounded-2xl'}
+          >
+            <ExamSubjectCard
+              exam={exam}
+              footer={canEditPlans ? (
+                <ExamPlanAddButton
+                  examId={exam.id}
+                  added={planExamIds.includes(exam.id)}
+                  onAdded={(examId) => setPlanExamIds((current) => (current.includes(examId) ? current : [...current, examId]))}
+                />
+              ) : undefined}
+            />
+          </div>
+        ))}
+        {tab === 'schedule' && visibleExams.map((exam) => (
+          <div
+            key={exam.id}
+            id={`exam-${exam.id}`}
+            data-exam-card-id={exam.id}
+            className={highlightExamId === exam.id
+              ? 'rounded-2xl ring-2 ring-amber-300 ring-offset-2 ring-offset-slate-50 transition'
+              : 'rounded-2xl'}
+          >
+            <ExamScheduleCard
+              exam={exam}
+              footer={canEditPlans ? (
+                <ExamPlanAddButton
+                  examId={exam.id}
+                  added={planExamIds.includes(exam.id)}
+                  onAdded={(examId) => setPlanExamIds((current) => (current.includes(examId) ? current : [...current, examId]))}
+                />
+              ) : undefined}
+            />
+          </div>
+        ))}
         {tab === 'results' && <ExamResultsPanel rows={history} faculty={faculty} />}
         {tab !== 'results' && visibleExams.length === 0 && (
           <p className="py-8 text-center text-xs font-bold text-slate-500">この条件の入試方式はありません。</p>

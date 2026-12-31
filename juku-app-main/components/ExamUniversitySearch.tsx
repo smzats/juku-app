@@ -8,6 +8,7 @@ import {
   type SelectionFilter,
   type UniversityListItem,
 } from '@/lib/examTypes';
+import ExamUniversityDetail, { type ExamDetailTab, type ExamUniversityDetailFocus } from '@/components/ExamUniversityDetail';
 import { fetchExamApi, rememberExamReturn } from '@/lib/examClient';
 
 const PAGE_SIZE = 30;
@@ -54,8 +55,22 @@ function categoryBadgeClass(category: string): string {
 
 export default function ExamUniversitySearch({
   returnTarget,
+  selectedUniversityId = '',
+  detailFocus,
+  detailTab,
+  onDetailTabChange,
+  hideDetailTabBar = false,
+  onOpenUniversity,
+  onCloseUniversity,
 }: {
   returnTarget: 'student' | 'staff' | 'page';
+  selectedUniversityId?: string;
+  detailFocus?: ExamUniversityDetailFocus;
+  detailTab?: ExamDetailTab;
+  onDetailTabChange?: (tab: ExamDetailTab) => void;
+  hideDetailTabBar?: boolean;
+  onOpenUniversity?: (id: string) => void;
+  onCloseUniversity?: () => void;
 }) {
   const [queryInput, setQueryInput] = useState('');
   const [query, setQuery] = useState('');
@@ -135,19 +150,30 @@ export default function ExamUniversitySearch({
     }
   };
 
+  const closeSelectedUniversity = () => {
+    if (selectedUniversityId) onCloseUniversity?.();
+  };
+
   const openUniversity = (id: string) => {
-    rememberExamReturn(returnTarget);
+    if (onOpenUniversity) {
+      onOpenUniversity(id);
+      return;
+    }
+    rememberExamReturn(returnTarget, 'search');
     window.location.assign(`/exams/${encodeURIComponent(id)}`);
   };
 
   return (
     <div className="space-y-3">
-      <div className="sticky top-0 z-30 space-y-2 bg-slate-50 py-2">
+      <div className="space-y-2 bg-slate-50 py-2">
         <label className="block">
           <span className="sr-only">大学名・学部名で検索</span>
           <input
             value={queryInput}
-            onChange={(event) => setQueryInput(event.target.value)}
+            onChange={(event) => {
+              setQueryInput(event.target.value);
+              closeSelectedUniversity();
+            }}
             placeholder="大学名・学部名で検索"
             className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-800 outline-none"
           />
@@ -157,7 +183,10 @@ export default function ExamUniversitySearch({
             <button
               key={item}
               type="button"
-              onClick={() => setCategory(item)}
+              onClick={() => {
+                setCategory(item);
+                closeSelectedUniversity();
+              }}
               className={category === item ? CATEGORY_FILTER_ACTIVE[item] : CATEGORY_FILTER_IDLE[item]}
             >
               {item}
@@ -169,7 +198,10 @@ export default function ExamUniversitySearch({
             <button
               key={item}
               type="button"
-              onClick={() => setSelectionType(item)}
+              onClick={() => {
+                setSelectionType(item);
+                closeSelectedUniversity();
+              }}
               className={selectionType === item ? SELECTION_FILTER_ACTIVE[item] : SELECTION_FILTER_IDLE[item]}
             >
               {item}
@@ -185,22 +217,51 @@ export default function ExamUniversitySearch({
               max="5"
               step="0.1"
               value={maxGpa}
-              onChange={(event) => setMaxGpa(event.target.value)}
+              onChange={(event) => {
+                setMaxGpa(event.target.value);
+                closeSelectedUniversity();
+              }}
               placeholder="評定平均の上限 例：3.5"
               className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold"
             />
             <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700">
-              <input type="checkbox" checked={heiganOnly} onChange={(event) => setHeiganOnly(event.target.checked)} />
+              <input
+                type="checkbox"
+                checked={heiganOnly}
+                onChange={(event) => {
+                  setHeiganOnly(event.target.checked);
+                  closeSelectedUniversity();
+                }}
+              />
               併願可のみ
             </label>
             <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700">
-              <input type="checkbox" checked={noKyote} onChange={(event) => setNoKyote(event.target.checked)} />
+              <input
+                type="checkbox"
+                checked={noKyote}
+                onChange={(event) => {
+                  setNoKyote(event.target.checked);
+                  closeSelectedUniversity();
+                }}
+              />
               共通テストなし
             </label>
           </div>
         )}
       </div>
 
+      {selectedUniversityId ? (
+        <ExamUniversityDetail
+          universityId={selectedUniversityId}
+          embedded
+          focus={detailFocus}
+          detailTab={detailTab}
+          onDetailTabChange={onDetailTabChange}
+          hideTabBar={hideDetailTabBar}
+          onBack={() => onCloseUniversity?.()}
+        />
+      ) : (
+        <>
       <p className="px-1 text-xs font-black text-slate-500">{loading ? '検索中...' : `${total.toLocaleString()}校`}</p>
 
       {error && <div className={`${ALERT_THEME.dangerWarning.container} p-3 text-xs font-bold`}>{error}</div>}
@@ -253,6 +314,8 @@ export default function ExamUniversitySearch({
         >
           {loadingMore ? '読み込み中...' : 'もっと見る'}
         </button>
+      )}
+        </>
       )}
     </div>
   );

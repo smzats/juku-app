@@ -11,6 +11,8 @@ import IsbnBarcodeScanner from '@/components/IsbnBarcodeScanner';
 import VideoArchiveAdmin from '@/components/VideoArchiveAdmin';
 import StudentVideoArchive from '@/components/StudentVideoArchive';
 import ExamUniversitySearch from '@/components/ExamUniversitySearch';
+import ExamStudentHub from '@/components/ExamStudentHub';
+import { queryOpensExamHub } from '@/lib/examClient';
 import { SCHEDULE_CATEGORY_MAP, scheduleCategoryFromInput, scheduleCategorySetting, type ScheduleCategoryId } from '@/constants/schedule';
 import { SUBJECT_CODES, SUBJECT_CONFIG, SUBJECT_MAP, isSubjectCode, subjectCodeFromInput, subjectLabel, subjectSetting, type SubjectCode } from '@/constants/subjects';
 export type { ScheduleCategoryId };
@@ -5357,7 +5359,8 @@ export default function Page() {
       if (returnToStudentExams) window.sessionStorage.removeItem('juku_student_exam_return');
       const returnToStaffExams = typeof window !== 'undefined' && window.sessionStorage.getItem('juku_staff_exam_return') === 'exams';
       if (returnToStaffExams) window.sessionStorage.removeItem('juku_staff_exam_return');
-      setActiveTab(role === 'student' ? (returnToVideos ? 'video_archive' : returnToStudentExams ? 'exams' : 'schedule_planner') : (returnToStaffExams ? 'exams' : 'dashboard'));
+      const queryTabExams = typeof window !== 'undefined' && queryOpensExamHub();
+      setActiveTab(role === 'student' ? (returnToVideos ? 'video_archive' : (returnToStudentExams || queryTabExams) ? 'exams' : 'schedule_planner') : ((returnToStaffExams || queryTabExams) ? 'exams' : 'dashboard'));
     }).catch(() => {
       if (active) setConnectionError('通信エラーが発生しました');
     }).finally(() => {
@@ -6810,7 +6813,8 @@ export default function Page() {
   useEffect(() => {
     const signedIn = currentUser;
     if (!signedIn || isStaffRole(signedIn.role, signedIn.id, signedIn.email) || resolveAppRole(signedIn.role, signedIn.id, signedIn.email) !== 'student') return;
-    setActiveTab('schedule_planner');
+    const queryTabExams = typeof window !== 'undefined' && queryOpensExamHub();
+    setActiveTab(queryTabExams ? 'exams' : 'schedule_planner');
     setLogSlots(readLogSlots());
     setWeekPlans({});
     setWeekCramMinutes({});
@@ -10428,7 +10432,7 @@ function SkeletonLoader() {
       
 
       {/* メインエリア */}
-      <main className={activeTab === 'schedule_planner' ? 'h-dvh max-h-dvh overflow-hidden flex flex-col p-2 pb-[4.6rem] gap-1.5' : 'min-h-screen min-w-0 overflow-y-auto p-4 pb-28 md:p-8 md:pb-8'}>
+      <main className={activeTab === 'schedule_planner' ? 'h-dvh max-h-dvh overflow-hidden flex flex-col p-2 pb-[4.6rem] gap-1.5' : activeTab === 'exams' ? 'min-h-screen min-w-0 overflow-x-clip p-4 pb-28 md:p-8 md:pb-8' : 'min-h-screen min-w-0 overflow-y-auto p-4 pb-28 md:p-8 md:pb-8'}>
         
           <header className={activeTab === 'schedule_planner' ? 'shrink-0 space-y-1' : 'mb-4 space-y-3'}>
             <div className={`flex items-center gap-2 ${activeTab === 'schedule_planner' ? 'px-0.5' : 'px-1'}`}>
@@ -10991,7 +10995,7 @@ function SkeletonLoader() {
             )}
 
             {activeTab === 'exams' && (
-              <ExamUniversitySearch returnTarget="student" />
+              <ExamStudentHub />
             )}
 
             {/* TAB 3. 生徒一覧 */}

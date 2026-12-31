@@ -146,8 +146,55 @@ export function isSelectionType(value: string): value is SelectionType {
   return SELECTION_TYPES.includes(value as SelectionType);
 }
 
+export function getDefaultExamYear(now = new Date()): number {
+  return now.getMonth() + 1 >= 4 ? now.getFullYear() + 1 : now.getFullYear();
+}
+
 export function officialExamHref(name: string, officialUrl: string): string {
   const url = String(officialUrl || '').trim();
   if (url) return url;
-  return `https://www.google.com/search?q=${encodeURIComponent(`${name} 2027年度 学生募集要項`)}`;
+  return `https://www.google.com/search?q=${encodeURIComponent(`${name} ${getDefaultExamYear()}年度 学生募集要項`)}`;
+}
+
+export const EXAM_PLAN_STATUSES = ['検討中', '出願予定', '出願済', '受験済', '合格', '不合格'] as const;
+export type ExamPlanStatus = (typeof EXAM_PLAN_STATUSES)[number];
+
+export type ExamPlanCustomDates = {
+  app_deadline_date?: string | null;
+  exam_date_1?: string | null;
+  exam_date_2?: string | null;
+  result_date?: string | null;
+  result_date_2?: string | null;
+  procedure_1_date?: string | null;
+  procedure_2_date?: string | null;
+  short_label?: string | null;
+};
+
+export type StudentExamPlan = {
+  id: string;
+  student_id: string;
+  exam_id: string;
+  priority: number;
+  status: ExamPlanStatus;
+  is_verified_official: boolean;
+  custom_dates: ExamPlanCustomDates;
+  student_memo: string;
+  teacher_memo: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type StudentExamPlanView = StudentExamPlan & {
+  exam: UniversityExam;
+  university: UniversityRecord;
+};
+
+export function isExamPlanStatus(value: string): value is ExamPlanStatus {
+  return (EXAM_PLAN_STATUSES as readonly string[]).includes(value);
+}
+
+export function planOfficialHref(universityName: string, officialUrl: string, customUrl?: string | null): string {
+  const custom = String(customUrl || '').trim();
+  if (custom) return custom;
+  return officialExamHref(universityName, officialUrl);
 }

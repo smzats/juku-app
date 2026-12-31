@@ -20,6 +20,15 @@ export type SelectionType = '一般' | '共テ利用' | '総合型' | '学校推
 
 export type CalendarEventType = 'application' | 'exam' | 'result' | 'procedure';
 
+export type CalendarBarKind =
+  | 'application'
+  | 'exam1'
+  | 'exam2'
+  | 'result1'
+  | 'result2'
+  | 'procedure1'
+  | 'procedure2';
+
 export type ExamPlanStatus =
   | '検討中'
   | '出願予定'
@@ -272,6 +281,17 @@ export const CALENDAR_EVENT_THEME: Record<
     dot: 'bg-orange-500',
     bar: 'bg-orange-500',
   },
+};
+
+/** カレンダー色バー（1次=濃色 / 2次=淡色。単発の試験日・合格発表は1次側） */
+export const CALENDAR_BAR_THEME: Record<CalendarBarKind, { label: string; bar: string }> = {
+  application: { label: '出願締切', bar: 'bg-blue-600 text-white' },
+  exam1: { label: '試験日1次', bar: 'bg-red-600 text-white' },
+  exam2: { label: '試験日2次', bar: 'bg-red-100 text-red-800 border border-red-300' },
+  result1: { label: '合格発表1次', bar: 'bg-emerald-600 text-white' },
+  result2: { label: '合格発表2次', bar: 'bg-emerald-100 text-emerald-800 border border-emerald-300' },
+  procedure1: { label: '1次手続締切', bar: 'bg-orange-500 text-white' },
+  procedure2: { label: '2次手続締切', bar: 'bg-orange-100 text-orange-800 border border-orange-300' },
 };
 
 /** アラート・警告（変更点=アンバー / 重複・連日・入学金注意=濃赤） */
