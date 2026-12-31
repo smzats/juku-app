@@ -28,6 +28,7 @@ export default function ExamPlanCard({
   displayPriority,
   planCount,
   dragging = false,
+  studentId = '',
   onChanged,
   onDeleted,
   onPlansSync,
@@ -38,6 +39,7 @@ export default function ExamPlanCard({
   displayPriority: number;
   planCount: number;
   dragging?: boolean;
+  studentId?: string;
   onChanged: (plan: StudentExamPlanView) => void;
   onDeleted: (planId: string, plans?: StudentExamPlanView[]) => void;
   onPlansSync: (plans: StudentExamPlanView[]) => void;
@@ -58,7 +60,11 @@ export default function ExamPlanCard({
   const save = async (patch: Record<string, unknown>) => {
     setSaving(true);
     try {
-      const payload = await mutateExamApi<{ plan: StudentExamPlanView; plans?: StudentExamPlanView[] }>(`/api/exams/plans/${plan.id}`, 'PATCH', patch);
+      const payload = await mutateExamApi<{ plan: StudentExamPlanView; plans?: StudentExamPlanView[] }>(
+        `/api/exams/plans/${plan.id}`,
+        'PATCH',
+        studentId ? { ...patch, student_id: studentId } : patch,
+      );
       if (Array.isArray(payload.plans)) onPlansSync(payload.plans);
       else if (payload.plan) onChanged(payload.plan);
     } catch (error) {
@@ -242,7 +248,12 @@ export default function ExamPlanCard({
             disabled={saving}
             onClick={() => {
               if (!window.confirm('この受験プランを削除しますか？')) return;
-              void mutateExamApi<{ plans?: StudentExamPlanView[] }>(`/api/exams/plans/${plan.id}`, 'DELETE')
+              void mutateExamApi<{ plans?: StudentExamPlanView[] }>(
+                studentId
+                  ? `/api/exams/plans/${plan.id}?student_id=${encodeURIComponent(studentId)}`
+                  : `/api/exams/plans/${plan.id}`,
+                'DELETE',
+              )
                 .then((payload) => onDeleted(plan.id, payload.plans))
                 .catch((error) => {
                   window.alert(error instanceof Error ? error.message : '受験プランを削除できませんでした。');

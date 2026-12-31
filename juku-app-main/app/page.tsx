@@ -12,6 +12,7 @@ import VideoArchiveAdmin from '@/components/VideoArchiveAdmin';
 import StudentVideoArchive from '@/components/StudentVideoArchive';
 import ExamUniversitySearch from '@/components/ExamUniversitySearch';
 import ExamStudentHub from '@/components/ExamStudentHub';
+import ExamInterviewBoard from '@/components/ExamInterviewBoard';
 import { queryOpensExamHub } from '@/lib/examClient';
 import { SCHEDULE_CATEGORY_MAP, scheduleCategoryFromInput, scheduleCategorySetting, type ScheduleCategoryId } from '@/constants/schedule';
 import { SUBJECT_CODES, SUBJECT_CONFIG, SUBJECT_MAP, isSubjectCode, subjectCodeFromInput, subjectLabel, subjectSetting, type SubjectCode } from '@/constants/subjects';
@@ -1281,7 +1282,8 @@ export type ActiveTab =
   | 'logs'
   | 'progress'
   | 'video_archive'
-  | 'exams';
+  | 'exams'
+  | 'exam_interview';
 
 export interface CsvRowError {
   rowNumber: number;
@@ -5360,7 +5362,8 @@ export default function Page() {
       const returnToStaffExams = typeof window !== 'undefined' && window.sessionStorage.getItem('juku_staff_exam_return') === 'exams';
       if (returnToStaffExams) window.sessionStorage.removeItem('juku_staff_exam_return');
       const queryTabExams = typeof window !== 'undefined' && queryOpensExamHub();
-      setActiveTab(role === 'student' ? (returnToVideos ? 'video_archive' : (returnToStudentExams || queryTabExams) ? 'exams' : 'schedule_planner') : ((returnToStaffExams || queryTabExams) ? 'exams' : 'dashboard'));
+      const queryTabInterview = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'exam_interview';
+      setActiveTab(role === 'student' ? (returnToVideos ? 'video_archive' : (returnToStudentExams || queryTabExams) ? 'exams' : 'schedule_planner') : (queryTabInterview ? 'exam_interview' : (returnToStaffExams || queryTabExams) ? 'exams' : 'dashboard'));
     }).catch(() => {
       if (active) setConnectionError('通信エラーが発生しました');
     }).finally(() => {
@@ -8594,6 +8597,7 @@ function SkeletonLoader() {
               { id: 'materials', label: '教材マスタ', icon: '📚' },
               { id: 'video_archive', label: '授業動画管理', icon: '🎬' },
               { id: 'exams', label: '大学別入試データ', icon: '🏫' },
+              { id: 'exam_interview', label: '三者面談ボード（受験プラン）', icon: '📝' },
               { id: 'progress', label: '教室別・生徒学習進捗', icon: '🏫' },
               { id: 'logs', label: '生徒別 学習ログ詳細', icon: '📊' },
             ].map((item) => (
@@ -8679,6 +8683,7 @@ function SkeletonLoader() {
               {activeTab === 'materials' && '教材マスタ'}
               {activeTab === 'video_archive' && '授業動画管理'}
               {activeTab === 'exams' && '大学別入試データ'}
+              {activeTab === 'exam_interview' && '三者面談ボード（受験プラン）'}
               {activeTab === 'progress' && '教室別・生徒学習進捗'}
               {activeTab === 'logs' && '生徒別 学習ログ詳細'}
             </h2>
@@ -9341,6 +9346,10 @@ function SkeletonLoader() {
 
             {activeTab === 'exams' && (
               <ExamUniversitySearch returnTarget="staff" />
+            )}
+
+            {activeTab === 'exam_interview' && (
+              <ExamInterviewBoard />
             )}
 
             {/* TAB 5. 教材マスタ (各教科テーマカラー対応) */}

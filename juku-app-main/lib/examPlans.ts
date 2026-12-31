@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { requireExamViewer } from '@/lib/examAuth';
+import { fetchAllRows, requireExamViewer } from '@/lib/examAuth';
 import {
   isExamPlanStatus,
   type ExamPlanCustomDates,
@@ -38,6 +38,16 @@ const CUSTOM_DATE_KEYS = [
 
 export function text(value: unknown): string {
   return value == null ? '' : String(value).trim();
+}
+
+export function readRequestedStudentId(request: Request, body?: Record<string, unknown> | null): string {
+  const url = new URL(request.url);
+  return text(
+    body?.student_id
+    || body?.studentId
+    || url.searchParams.get('student_id')
+    || url.searchParams.get('studentId'),
+  );
 }
 
 function isUuid(value: string): boolean {
@@ -141,6 +151,58 @@ async function loadUniversitiesByIds(admin: SupabaseClient, universityIds: strin
     rows.push(...(((result.data || []) as unknown) as UniversityRecord[]));
   }
   return rows;
+}
+
+export type PlanStudentSummary = {
+  id: string;
+  name: string;
+  plan_count: number;
+  unverified_count: number;
+};
+
+export async function listPlanStudentSummaries(
+  admin: SupabaseClient,
+): Promise<{ students: PlanStudentSummary[]; error: string | null }> {
+  const studentsResult = await fetchAllRows<{ id?: unknown; name?: unknown; is_pending_delete?: unknown }>(
+    admin,
+    'students',
+    'id,name,is_pending_delete',
+  );
+  if (studentsResult.error) return { students: [], error: studentsResult.error };
+
+  const plansResult = await fetchAllRows<{ student_id?: unknown; is_verified_official?: unknown }>(
+    admin,
+    'student_exam_plans',
+    'student_id,is_verified_official',
+  );
+  if (plansResult.error) return { students: [], error: schemaHint(plansResult.error) };
+
+  const counts = new Map<string, { plan_count: number; unverified_count: number }>();
+  plansResult.rows.forEach((row) => {
+    const studentId = text(row.student_id);
+    if (!studentId) return;
+    const current = counts.get(studentId) || { plan_count: 0, unverified_count: 0 };
+    current.plan_count += 1;
+    if (row.is_verified_official !== true) current.unverified_count += 1;
+    counts.set(studentId, current);
+  });
+
+  const students = studentsResult.rows
+    .filter((row) => row.is_pending_delete !== true)
+    .map((row) => {
+      const id = text(row.id);
+      const count = counts.get(id) || { plan_count: 0, unverified_count: 0 };
+      return {
+        id,
+        name: text(row.name) || id,
+        plan_count: count.plan_count,
+        unverified_count: count.unverified_count,
+      };
+    })
+    .filter((row) => row.id)
+    .sort((a, b) => a.name.localeCompare(b.name, 'ja') || a.id.localeCompare(b.id));
+
+  return { students, error: null };
 }
 
 export async function listStudentPlans(

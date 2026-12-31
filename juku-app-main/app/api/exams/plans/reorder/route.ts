@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
-import { listStudentPlans, reorderStudentPlans, resolvePlanStudentId, text } from '@/lib/examPlans';
+import { listStudentPlans, readRequestedStudentId, reorderStudentPlans, resolvePlanStudentId } from '@/lib/examPlans';
 
 export const runtime = 'nodejs';
 
 export async function PATCH(request: Request) {
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-  const access = await resolvePlanStudentId(request, text(body.student_id));
+  const access = await resolvePlanStudentId(request, readRequestedStudentId(request, body));
   if ('error' in access) return access.error;
 
   const reordered = await reorderStudentPlans(access.admin, access.studentId, body.orderedIds);

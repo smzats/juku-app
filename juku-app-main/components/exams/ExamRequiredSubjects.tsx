@@ -5,7 +5,13 @@ import { buildRequiredSubjects } from '@/lib/examRequiredSubjects';
 import { EXAM_UI, REQ_MARK_THEME, SUBJECT_THEME } from '@/lib/examTheme';
 import type { StudentExamPlanView } from '@/lib/examTypes';
 
-export default function ExamRequiredSubjects({ plans }: { plans: StudentExamPlanView[] }) {
+export default function ExamRequiredSubjects({
+  plans,
+  layout = 'stack',
+}: {
+  plans: StudentExamPlanView[];
+  layout?: 'stack' | 'split';
+}) {
   const [excludeFailed, setExcludeFailed] = useState(true);
   const targetPlans = useMemo(
     () => (excludeFailed ? plans.filter((plan) => plan.status !== '不合格') : plans),
@@ -24,9 +30,15 @@ export default function ExamRequiredSubjects({ plans }: { plans: StudentExamPlan
         <p className="py-6 text-center text-xs font-bold text-slate-500">集計できる受験プランがありません。</p>
       )}
 
+      <div className={layout === 'split' ? 'grid grid-cols-2 gap-3' : 'space-y-3'}>
       {(['ct', 'indiv'] as const).map((kind) => {
         const rows = summary.rows.filter((row) => row.examKind === kind);
-        if (rows.length === 0) return null;
+        if (rows.length === 0) return layout === 'split' ? (
+          <section key={kind} className={`${EXAM_UI.card} space-y-2 p-3`}>
+            <h3 className="text-xs font-black text-slate-800">{kind === 'ct' ? '共通テスト' : '個別学力検査（2次・独自）'}</h3>
+            <p className="py-4 text-center text-xs font-bold text-slate-500">該当する方式はありません。</p>
+          </section>
+        ) : null;
         return (
           <section key={kind} className={`${EXAM_UI.card} space-y-2 p-3`}>
             <h3 className="text-xs font-black text-slate-800">{kind === 'ct' ? '共通テスト' : '個別学力検査（2次・独自）'}</h3>
@@ -58,6 +70,7 @@ export default function ExamRequiredSubjects({ plans }: { plans: StudentExamPlan
           </section>
         );
       })}
+      </div>
 
       {summary.remarksOnly.length > 0 && (
         <section className={`${EXAM_UI.card} space-y-2 p-3`}>

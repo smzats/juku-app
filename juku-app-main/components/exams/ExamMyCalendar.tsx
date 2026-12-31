@@ -57,6 +57,8 @@ export default function ExamMyCalendar({
   onDeleted,
   onPlansSync,
   onOpenExamDetail,
+  studentId = '',
+  wide = false,
 }: {
   plans: StudentExamPlanView[];
   initialMonth?: string;
@@ -64,6 +66,8 @@ export default function ExamMyCalendar({
   onDeleted: (planId: string, nextPlans?: StudentExamPlanView[]) => void;
   onPlansSync: (plans: StudentExamPlanView[]) => void;
   onOpenExamDetail: (universityId: string, focus: ExamUniversityDetailFocus) => void;
+  studentId?: string;
+  wide?: boolean;
 }) {
   const examYear = getDefaultExamYear();
   const sortedPlans = useMemo(() => sortPlans(plans), [plans]);
@@ -127,7 +131,11 @@ export default function ExamMyCalendar({
     setDraftPlans(withSequentialPriorities(nextPlans));
     onPlansSync(withSequentialPriorities(nextPlans));
     try {
-      const payload = await mutateExamApi<{ plans: StudentExamPlanView[] }>('/api/exams/plans/reorder', 'PATCH', { orderedIds });
+      const payload = await mutateExamApi<{ plans: StudentExamPlanView[] }>(
+        '/api/exams/plans/reorder',
+        'PATCH',
+        studentId ? { orderedIds, student_id: studentId } : { orderedIds },
+      );
       if (Array.isArray(payload.plans)) {
         setDraftPlans(null);
         onPlansSync(payload.plans);
@@ -264,6 +272,7 @@ export default function ExamMyCalendar({
               displayPriority={index + 1}
               planCount={visiblePlans.length}
               dragging={draggingId === plan.id}
+              studentId={studentId}
               onChanged={onChanged}
               onDeleted={onDeleted}
               onPlansSync={onPlansSync}
@@ -311,7 +320,7 @@ export default function ExamMyCalendar({
                     const dayEvents = date ? events.filter((event) => event.date === date) : [];
                     const overlap = Boolean(date && overlapDates.has(date));
                     return (
-                      <div key={`${weekIndex}-${dayIndex}`} className="min-h-[44px] min-w-0 rounded-md bg-slate-50 px-0.5 py-1">
+                      <div key={`${weekIndex}-${dayIndex}`} className={wide ? 'min-h-[72px] min-w-0 rounded-md bg-slate-50 px-1 py-1' : 'min-h-[44px] min-w-0 rounded-md bg-slate-50 px-0.5 py-1'}>
                         {date && (
                           overlap ? (
                             <p className="mx-auto flex h-4 w-4 items-center justify-center rounded-full bg-red-600 text-[9px] font-black text-white">
@@ -327,7 +336,9 @@ export default function ExamMyCalendar({
                               key={event.id}
                               type="button"
                               onClick={() => setSelected(event)}
-                              className={`block w-full rounded-sm px-0.5 py-0.5 text-left text-[10px] font-black leading-tight tracking-tighter whitespace-nowrap ${CALENDAR_BAR_THEME[event.barKind].bar}`}
+                              className={wide
+                                ? `block w-full rounded-sm px-1 py-0.5 text-left text-xs font-black leading-tight tracking-tighter whitespace-nowrap ${CALENDAR_BAR_THEME[event.barKind].bar}`
+                                : `block w-full rounded-sm px-0.5 py-0.5 text-left text-[10px] font-black leading-tight tracking-tighter whitespace-nowrap ${CALENDAR_BAR_THEME[event.barKind].bar}`}
                             >
                               {event.shortLabel}
                             </button>
@@ -346,7 +357,7 @@ export default function ExamMyCalendar({
       {selected && (
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-900/40 px-3 pb-20">
           <button type="button" aria-label="閉じる" className="absolute inset-0" onClick={() => setSelected(null)} />
-          <div className={`${EXAM_UI.card} relative z-10 w-full max-w-md space-y-2 p-4`}>
+          <div className={wide ? `${EXAM_UI.card} relative z-10 w-full max-w-xl space-y-2 p-4` : `${EXAM_UI.card} relative z-10 w-full max-w-md space-y-2 p-4`}>
             <span className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-bold ${CALENDAR_BAR_THEME[selected.barKind].bar}`}>
               {selected.label}
             </span>

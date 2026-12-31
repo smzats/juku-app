@@ -5,6 +5,7 @@ import {
   moveStudentPlanPriority,
   parsePlanPatch,
   resequenceStudentPlanPriorities,
+  readRequestedStudentId,
   resolvePlanStudentId,
   schemaHint,
   text,
@@ -14,7 +15,7 @@ export const runtime = 'nodejs';
 
 export async function PATCH(request: Request, context: { params: { id: string } }) {
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-  const access = await resolvePlanStudentId(request, text(body.student_id));
+  const access = await resolvePlanStudentId(request, readRequestedStudentId(request, body));
   if ('error' in access) return access.error;
 
   const owned = await loadOwnedPlan(access.admin, access.studentId, text(context.params.id));
@@ -50,8 +51,7 @@ export async function PATCH(request: Request, context: { params: { id: string } 
 }
 
 export async function DELETE(request: Request, context: { params: { id: string } }) {
-  const url = new URL(request.url);
-  const access = await resolvePlanStudentId(request, url.searchParams.get('student_id'));
+  const access = await resolvePlanStudentId(request, readRequestedStudentId(request));
   if ('error' in access) return access.error;
 
   const owned = await loadOwnedPlan(access.admin, access.studentId, text(context.params.id));

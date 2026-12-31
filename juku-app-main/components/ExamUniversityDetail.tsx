@@ -104,6 +104,7 @@ export default function ExamUniversityDetail({
   detailTab,
   onDetailTabChange,
   hideTabBar = false,
+  planStudentId = '',
 }: {
   universityId: string;
   onBack?: () => void;
@@ -112,6 +113,7 @@ export default function ExamUniversityDetail({
   detailTab?: ExamDetailTab;
   onDetailTabChange?: (tab: ExamDetailTab) => void;
   hideTabBar?: boolean;
+  planStudentId?: string;
 }) {
   const [data, setData] = useState<DetailResponse | null>(null);
   const [error, setError] = useState('');
@@ -155,10 +157,13 @@ export default function ExamUniversityDetail({
       .finally(() => {
         if (active) setLoading(false);
       });
-    void fetchExamApi<{ exam_ids?: string[]; role?: string }>('/api/exams/plans')
+    const plansPath = planStudentId
+      ? `/api/exams/plans?student_id=${encodeURIComponent(planStudentId)}`
+      : '/api/exams/plans';
+    void fetchExamApi<{ exam_ids?: string[]; role?: string }>(plansPath)
       .then((payload) => {
         if (!active) return;
-        setCanEditPlans(payload.role === 'student');
+        setCanEditPlans(Boolean(planStudentId) || payload.role === 'student');
         setPlanExamIds(Array.isArray(payload.exam_ids) ? payload.exam_ids : []);
       })
       .catch(() => {
@@ -169,7 +174,7 @@ export default function ExamUniversityDetail({
     return () => {
       active = false;
     };
-  }, [universityId, focus?.selection, focus?.detailTab, onDetailTabChange]);
+  }, [universityId, focus?.selection, focus?.detailTab, onDetailTabChange, planStudentId]);
 
   const faculties = useMemo(() => {
     if (!data) return [];
@@ -400,6 +405,7 @@ export default function ExamUniversityDetail({
                 <ExamPlanAddButton
                   examId={exam.id}
                   added={planExamIds.includes(exam.id)}
+                  studentId={planStudentId}
                   onAdded={(examId) => setPlanExamIds((current) => (current.includes(examId) ? current : [...current, examId]))}
                 />
               ) : undefined}
@@ -421,6 +427,7 @@ export default function ExamUniversityDetail({
                 <ExamPlanAddButton
                   examId={exam.id}
                   added={planExamIds.includes(exam.id)}
+                  studentId={planStudentId}
                   onAdded={(examId) => setPlanExamIds((current) => (current.includes(examId) ? current : [...current, examId]))}
                 />
               ) : undefined}

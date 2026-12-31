@@ -9,6 +9,24 @@ export async function fetchExamApi<T>(path: string): Promise<T> {
   return sendExamApi<T>(path, 'GET');
 }
 
+export async function downloadExamCsv(path: string): Promise<{ blob: Blob; filename: string; rowCount: number }> {
+  const token = await getExamAccessToken();
+  if (!token) throw new Error('ログインし直してください。');
+  const response = await fetch(path, { headers: { Authorization: `Bearer ${token}` } });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(typeof payload?.error === 'string' ? payload.error : 'CSVを出力できませんでした。');
+  }
+  const disposition = response.headers.get('Content-Disposition') || '';
+  const utfName = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+  const asciiName = disposition.match(/filename="([^"]+)"/);
+  return {
+    blob: await response.blob(),
+    filename: utfName ? decodeURIComponent(utfName[1]) : (asciiName?.[1] || 'ylog_exam_results.csv'),
+    rowCount: Number(response.headers.get('X-Exam-Csv-Rows') || '0') || 0,
+  };
+}
+
 export async function mutateExamApi<T>(
   path: string,
   method: 'POST' | 'PATCH' | 'DELETE',

@@ -6,10 +6,12 @@ import { mutateExamApi } from '@/lib/examClient';
 export default function ExamPlanAddButton({
   examId,
   added,
+  studentId = '',
   onAdded,
 }: {
   examId: string;
   added: boolean;
+  studentId?: string;
   onAdded: (examId: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -28,7 +30,11 @@ export default function ExamPlanAddButton({
       disabled={busy}
       onClick={() => {
         setBusy(true);
-        void mutateExamApi<{ plan: { exam_id: string } }>('/api/exams/plans', 'POST', { exam_id: examId })
+        void mutateExamApi<{ plan: { exam_id: string } }>(
+          '/api/exams/plans',
+          'POST',
+          studentId ? { exam_id: examId, student_id: studentId } : { exam_id: examId },
+        )
           .then(() => onAdded(examId))
           .catch((error) => {
             window.alert(error instanceof Error ? error.message : '受験プランへ追加できませんでした。');

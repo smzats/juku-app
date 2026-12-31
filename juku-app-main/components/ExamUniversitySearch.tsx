@@ -62,6 +62,7 @@ export default function ExamUniversitySearch({
   hideDetailTabBar = false,
   onOpenUniversity,
   onCloseUniversity,
+  planStudentId = '',
 }: {
   returnTarget: 'student' | 'staff' | 'page';
   selectedUniversityId?: string;
@@ -71,6 +72,7 @@ export default function ExamUniversitySearch({
   hideDetailTabBar?: boolean;
   onOpenUniversity?: (id: string) => void;
   onCloseUniversity?: () => void;
+  planStudentId?: string;
 }) {
   const [queryInput, setQueryInput] = useState('');
   const [query, setQuery] = useState('');
@@ -258,6 +260,7 @@ export default function ExamUniversitySearch({
           detailTab={detailTab}
           onDetailTabChange={onDetailTabChange}
           hideTabBar={hideDetailTabBar}
+          planStudentId={planStudentId}
           onBack={() => onCloseUniversity?.()}
         />
       ) : (

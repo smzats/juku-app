@@ -26,8 +26,16 @@ type HubDetail = {
   focus?: ExamUniversityDetailFocus;
 };
 
-export default function ExamStudentHub() {
-  const [tab, setTab] = useState<ExamHubTab>('search');
+export default function ExamStudentHub({
+  planStudentId = '',
+  embedded = false,
+  wide = false,
+}: {
+  planStudentId?: string;
+  embedded?: boolean;
+  wide?: boolean;
+}) {
+  const [tab, setTab] = useState<ExamHubTab>(embedded ? 'calendar' : 'search');
   const [examMonth, setExamMonth] = useState('');
   const [plans, setPlans] = useState<StudentExamPlanView[]>([]);
   const [error, setError] = useState('');
@@ -35,10 +43,14 @@ export default function ExamStudentHub() {
   const [detail, setDetail] = useState<HubDetail | null>(null);
   const [searchDetailTab, setSearchDetailTab] = useState<ExamDetailTab>('subjects');
 
+  const plansPath = planStudentId
+    ? `/api/exams/plans?studentId=${encodeURIComponent(planStudentId)}`
+    : '/api/exams/plans';
+
   const loadPlans = () => {
     setLoading(true);
     setError('');
-    void fetchExamApi<{ plans: StudentExamPlanView[] }>('/api/exams/plans')
+    void fetchExamApi<{ plans: StudentExamPlanView[] }>(plansPath)
       .then((payload) => setPlans(Array.isArray(payload.plans) ? payload.plans : []))
       .catch((loadError) => {
         setPlans([]);
@@ -48,6 +60,7 @@ export default function ExamStudentHub() {
   };
 
   useEffect(() => {
+    if (embedded) return;
     const query = readExamHubQuery();
     const storedTab = window.sessionStorage.getItem('juku_exam_tab_return');
     const storedMonth = window.sessionStorage.getItem('juku_exam_month_return') || '';
@@ -59,17 +72,19 @@ export default function ExamStudentHub() {
     setTab(nextTab);
     setExamMonth(storedMonth || query.examMonth);
     window.history.replaceState({}, '', examHubHref(nextTab, storedMonth || query.examMonth));
-  }, []);
+  }, [embedded]);
 
   useEffect(() => {
     if (tab === 'search') return;
     loadPlans();
-  }, [tab]);
+  }, [tab, plansPath]);
 
   const changeTab = (next: ExamHubTab) => {
     setDetail(null);
     setTab(next);
-    window.history.replaceState({}, '', examHubHref(next, next === 'calendar' ? examMonth : ''));
+    if (!embedded) {
+      window.history.replaceState({}, '', examHubHref(next, next === 'calendar' ? examMonth : ''));
+    }
   };
 
   const openSearchUniversity = (universityId: string) => {
@@ -87,7 +102,7 @@ export default function ExamStudentHub() {
   const showSearchDetailTabs = tab === 'search' && detail?.origin === 'search';
 
   return (
-    <div className="space-y-3">
+    <div className={wide ? 'mx-auto max-w-5xl space-y-3' : 'space-y-3'}>
       <div data-exam-sticky-bar="" className="sticky top-0 z-30 border-b border-slate-200 bg-white">
         <div className="grid grid-cols-3 gap-1.5 px-0 py-1.5">
           {TABS.map((item) => (
@@ -133,6 +148,7 @@ export default function ExamStudentHub() {
       {tab === 'search' && (
         <ExamUniversitySearch
           returnTarget="student"
+          planStudentId={planStudentId}
           selectedUniversityId={detail?.origin === 'search' ? detail.universityId : ''}
           detailFocus={detail?.origin === 'search' ? detail.focus : undefined}
           detailTab={searchDetailTab}
@@ -154,6 +170,8 @@ export default function ExamStudentHub() {
             <ExamMyCalendar
               plans={plans}
               initialMonth={examMonth}
+              studentId={planStudentId}
+              wide={wide}
               onChanged={(plan) => setPlans((current) => current.map((item) => (item.id === plan.id ? plan : item)))}
               onDeleted={(planId, nextPlans) => {
                 if (nextPlans) setPlans(nextPlans);
@@ -167,13 +185,14 @@ export default function ExamStudentHub() {
             <ExamUniversityDetail
               universityId={detail.universityId}
               embedded
+              planStudentId={planStudentId}
               focus={detail.focus}
               onBack={closeDetail}
             />
           )}
         </>
       )}
-      {tab === 'subjects' && !loading && <ExamRequiredSubjects plans={plans} />}
+      {tab === 'subjects' && !loading && <ExamRequiredSubjects plans={plans} layout={wide ? 'split' : 'stack'} />}
     </div>
   );
 }
