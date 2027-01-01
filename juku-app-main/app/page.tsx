@@ -10160,12 +10160,12 @@ function SkeletonLoader() {
       
 
       {/* メインエリア */}
-      <main className={activeTab === 'schedule_planner' ? 'h-dvh max-h-dvh overflow-hidden flex flex-col p-2 pb-[4.6rem] gap-1.5' : activeTab === 'exams' ? 'min-h-screen min-w-0 overflow-x-clip p-4 pb-28 md:p-8 md:pb-8' : 'min-h-screen min-w-0 overflow-y-auto p-4 pb-28 md:p-8 md:pb-8'}>
+      <main className={activeTab === 'schedule_planner' ? 'h-dvh max-h-dvh overflow-hidden flex flex-col p-4 pb-[4.6rem]' : activeTab === 'exams' ? 'min-h-screen min-w-0 overflow-x-clip p-4 pb-28 md:p-8 md:pb-8' : 'min-h-screen min-w-0 overflow-y-auto p-4 pb-28 md:p-8 md:pb-8'}>
         
-          <header className={activeTab === 'schedule_planner' ? 'shrink-0 space-y-1' : 'mb-4 space-y-3'}>
-            <div className={`flex items-center gap-2 ${activeTab === 'schedule_planner' ? 'px-0.5' : 'px-1'}`}>
-              <img src="/logo.png" alt="Y Log" className={`object-contain shrink-0 ${activeTab === 'schedule_planner' ? 'w-7 h-7' : 'w-11 h-11'}`} />
-              <p className={`min-w-0 truncate whitespace-nowrap font-black tracking-tight text-slate-900 ${activeTab === 'schedule_planner' ? 'text-sm leading-none' : 'text-base leading-none'}`}>{studentHeaderTitles[activeTab] || 'Y Log'}</p>
+          <header className={activeTab === 'schedule_planner' ? 'shrink-0 mb-4 space-y-3' : 'mb-4 space-y-3'}>
+            <div className="flex items-center gap-2 px-1">
+              <img src="/logo.png" alt="Y Log" className="object-contain shrink-0 w-11 h-11" />
+              <p className="min-w-0 truncate whitespace-nowrap font-black tracking-tight text-slate-900 text-base leading-none">{studentHeaderTitles[activeTab] || 'Y Log'}</p>
               <button
                 type="button"
                 onClick={() => { void handleStudentLogout(); }}
@@ -10373,7 +10373,7 @@ function SkeletonLoader() {
 
             {/* TAB 2. スケジュール */}
             {activeTab === 'schedule_planner' && (
-              <div className="flex-1 min-h-0 flex flex-col">
+              <div className="flex-1 min-h-0 flex flex-col gap-2">
                 {(() => {
                   const scheduleToday = todayDateKey();
                   const scheduleEarliest = studentScheduleEarliestDate(scheduleToday);
@@ -10416,7 +10416,7 @@ function SkeletonLoader() {
                     const weekday = weekdayIdFromDateKey(dateKey);
                     return (
                       <div key={dateKey} className="min-h-0 flex flex-col rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                        <div className="flex-1 min-h-0 flex flex-col">
+                        <div className="flex-1 min-h-0 flex flex-col pt-1">
                           {DAY_VIEW_HOURS.map((hour) => {
                             const studies = dateOpen ? myStudyLogs.flatMap((log) => {
                               const placed = studyPlacement(log, logSlots);
