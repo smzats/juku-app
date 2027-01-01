@@ -13,7 +13,7 @@ const securityHeaders = [
       "default-src 'self'",
       scriptSrc,
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob: https://*.supabase.co https://cover.openbd.jp https://books.google.com https://*.google.com https://i.vimeocdn.com https://*.vimeocdn.com https://profile.line-scdn.net",
+      "img-src 'self' data: blob: https://*.supabase.co https://cover.openbd.jp https://books.google.com https://*.google.com https://i.vimeocdn.com https://*.vimeocdn.com https://profile.line-scdn.net https://sprofile.line-scdn.net https://*.line-scdn.net",
       "font-src 'self' data:",
       "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.openbd.jp https://www.googleapis.com https://api.line.me https://liff.line.me https://access.line.me",
       "media-src 'self' blob:",

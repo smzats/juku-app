@@ -46,13 +46,14 @@ export async function POST(request: Request) {
     }
 
     if (event.type === 'follow') {
-      const updated = await ready.admin.from('line_contacts').update({
+      const patch: Record<string, unknown> = {
         is_blocked: false,
         followed_at: new Date().toISOString(),
         unfollowed_at: null,
-        display_name: profile?.displayName || null,
-        picture_url: profile?.pictureUrl || null,
-      }).eq('id', contact.id);
+      };
+      if (profile?.displayName) patch.display_name = profile.displayName;
+      if (profile?.pictureUrl) patch.picture_url = profile.pictureUrl;
+      const updated = await ready.admin.from('line_contacts').update(patch).eq('id', contact.id);
       if (updated.error) return NextResponse.json({ error: updated.error.message }, { status: 500 });
       continue;
     }

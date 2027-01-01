@@ -48,8 +48,9 @@ export async function GET(request: Request) {
     .filter((row) => {
       if (auth.role === 'admin') return true;
       if (text(row.sent_by_teacher_id).toLowerCase() === auth.callerId.toLowerCase()) return true;
-      const filter = row.target_filter && typeof row.target_filter === 'object' ? row.target_filter as { campus?: unknown } : {};
-      return text(filter.campus) === auth.campus;
+      const filter = row.target_filter && typeof row.target_filter === 'object' ? row.target_filter as { campus?: unknown; campuses?: unknown } : {};
+      if (text(filter.campus) === auth.campus) return true;
+      return Array.isArray(filter.campuses) && filter.campuses.map((item) => text(item)).includes(auth.campus);
     })
     .sort((a, b) => Date.parse(text(b.sent_at) || text(b.created_at) || '0') - Date.parse(text(a.sent_at) || text(a.created_at) || '0'))
     .map((row) => ({

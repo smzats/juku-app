@@ -1,8 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import ContactAvatar from '@/components/ContactAvatar';
 import LineArchiveTab from '@/components/LineArchiveTab';
 import LineBroadcastTab from '@/components/LineBroadcastTab';
+import LineTalkText from '@/components/LineTalkText';
 import { supabase } from '@/lib/supabase';
 
 type LinkedStudent = {
@@ -454,7 +456,7 @@ export default function LineContactAdmin({
                   <tr key={contact.id} className="border-b border-slate-100 align-top">
                     <td className="px-2 py-2">
                       <button type="button" onClick={() => openEditor(contact)} className="flex items-center gap-2 text-left">
-                        {contact.picture_url ? <img src={contact.picture_url} alt="" className="h-8 w-8 rounded-full object-cover" /> : <span className="h-8 w-8 rounded-full bg-slate-200" />}
+                        <ContactAvatar src={contact.picture_url} sizeClass="h-8 w-8" />
                         <span className="font-black text-slate-800">{contact.display_name || '名称未設定'}</span>
                       </button>
                     </td>
@@ -525,7 +527,7 @@ export default function LineContactAdmin({
             {selected ? (
               <div className="space-y-3">
                 <div className="flex items-center gap-3">
-                  {selected.picture_url ? <img src={selected.picture_url} alt="" className="h-12 w-12 rounded-full object-cover" /> : <span className="h-12 w-12 rounded-full bg-slate-200" />}
+                  <ContactAvatar src={selected.picture_url} sizeClass="h-12 w-12" />
                   <div>
                     <p className="text-sm font-black text-slate-900">{selected.display_name || '名称未設定'}</p>
                     <p className="text-[11px] font-bold text-slate-500">{selected.admin_label || '管理メモなし'}</p>
@@ -553,24 +555,32 @@ export default function LineContactAdmin({
             )}
           </section>
 
-          <section className="flex min-h-[640px] flex-col rounded-3xl border border-slate-200 bg-slate-50">
-            <div className="flex-1 space-y-2 overflow-y-auto p-4">
-              {timeline.map((item) => (
-                <div key={item.id} className={item.direction === 'outbound' ? 'flex justify-end' : 'flex justify-start'}>
-                  <div className={item.kind === 'broadcast'
-                    ? 'max-w-[80%] rounded-2xl border border-sky-200 bg-sky-50 px-3 py-2'
-                    : item.direction === 'outbound'
-                      ? 'max-w-[80%] rounded-2xl bg-emerald-600 px-3 py-2 text-white'
-                      : 'max-w-[80%] rounded-2xl border border-slate-200 bg-white px-3 py-2'}
-                  >
-                    {item.kind === 'broadcast' && <p className="mb-1 text-[10px] font-black text-sky-700">一斉配信 {item.title}</p>}
-                    <p className="whitespace-pre-wrap text-xs font-bold">{item.body}</p>
-                    <p className={item.direction === 'outbound' && item.kind !== 'broadcast' ? 'mt-1 text-[10px] font-bold text-emerald-100' : 'mt-1 text-[10px] font-bold text-slate-400'}>{formatTime(item.created_at)}</p>
+          <section className="flex min-h-[640px] flex-col overflow-hidden rounded-3xl border border-slate-200 bg-[#8CABD9]">
+            <div className="flex-1 space-y-3 overflow-y-auto p-4">
+              {timeline.map((item) => {
+                const outbound = item.direction === 'outbound' || item.kind === 'broadcast';
+                return (
+                  <div key={item.id} className={outbound ? 'flex justify-end' : 'flex items-end justify-start gap-2'}>
+                    {!outbound && <ContactAvatar src={selected?.picture_url} sizeClass="h-8 w-8" />}
+                    <div className="flex max-w-[min(100%,20rem)] flex-col">
+                      <p className={outbound ? 'mb-0.5 self-end text-[10px] font-bold text-white/90' : 'mb-0.5 text-[10px] font-bold text-white/90'}>{formatTime(item.created_at)}</p>
+                      <div className={outbound
+                        ? 'relative rounded-2xl rounded-br-sm bg-[#85E249] px-3 py-2 text-[#111827] shadow-sm'
+                        : 'relative rounded-2xl rounded-bl-sm bg-white px-3 py-2 text-[#111827] shadow-sm'}
+                      >
+                        <span className={outbound
+                          ? 'absolute -right-1 bottom-2 h-0 w-0 border-y-[6px] border-l-[8px] border-y-transparent border-l-[#85E249]'
+                          : 'absolute -left-1 bottom-2 h-0 w-0 border-y-[6px] border-r-[8px] border-y-transparent border-r-white'}
+                        />
+                        {item.kind === 'broadcast' && <p className="mb-1 text-[10px] font-black text-slate-600">一斉配信 {item.title}</p>}
+                        <LineTalkText text={item.body} className="whitespace-pre-wrap break-all text-xs font-bold text-[#111827]" />
+                      </div>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
-            <div className="border-t border-slate-200 bg-white p-3">
+            <div className="flex items-end gap-2 border-t border-white/40 bg-white p-3">
               <textarea
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
@@ -581,15 +591,18 @@ export default function LineContactAdmin({
                   }
                 }}
                 placeholder="本文を入力（Enterで改行、Ctrl+Enterで送信）"
-                className="h-24 w-full rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold"
+                className="h-12 min-h-[48px] flex-1 resize-none rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold text-[#111827]"
               />
               <button
                 type="button"
                 disabled={busy || !selected || !lineReady}
                 onClick={() => { void sendMessage(); }}
-                className="mt-2 rounded-2xl bg-emerald-600 px-4 py-2 text-xs font-black text-white disabled:opacity-50"
+                aria-label="送信"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#85E249] text-[#111827] disabled:opacity-50"
               >
-                送信
+                <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true">
+                  <path d="M3.4 20.6 21 12 3.4 3.4 3 10.2 15 12 3 13.8z" />
+                </svg>
               </button>
             </div>
           </section>

@@ -11,11 +11,17 @@ export type BroadcastKind = 'all' | 'external' | 'student' | 'guardian' | 'linke
 export type BroadcastFilter = {
   allInScope: boolean;
   kind: BroadcastKind;
+  kinds: BroadcastKind[];
   campus: string;
+  campuses: string[];
   grade: string;
+  grades: string[];
   english: string;
+  englishes: string[];
   math: string;
+  maths: string[];
   status: string;
+  statuses: string[];
 };
 
 export type BroadcastTarget = {
@@ -43,18 +49,48 @@ function text(value: unknown): string {
   return value == null ? '' : String(value).trim();
 }
 
+function uniqueTexts(values: unknown[]): string[] {
+  const result: string[] = [];
+  for (const value of values) {
+    const item = text(value);
+    if (item && !result.includes(item)) result.push(item);
+  }
+  return result;
+}
+
+function readList(raw: Record<string, unknown>, listKey: string, singleKey: string): string[] {
+  if (Array.isArray(raw[listKey])) return uniqueTexts(raw[listKey] as unknown[]);
+  const single = text(raw[singleKey]);
+  return single ? [single] : [];
+}
+
+function asKind(value: string): BroadcastKind | '' {
+  return value === 'external' || value === 'student' || value === 'guardian' || value === 'linked' ? value : '';
+}
+
 export function parseBroadcastFilter(input: unknown, role: LineStaffRole, staffCampus: string): BroadcastFilter {
   const raw = input && typeof input === 'object' ? input as Record<string, unknown> : {};
-  const kindRaw = text(raw.kind);
-  const requestedCampus = text(raw.campus);
+  const kinds = uniqueTexts(readList(raw, 'kinds', 'kind')).map(asKind).filter((item): item is BroadcastKind => Boolean(item));
+  const requestedCampuses = uniqueTexts(readList(raw, 'campuses', 'campus')).filter((item) => item !== 'ALL' && item !== '全校舎');
+  const campuses = role === 'teacher' ? (staffCampus ? [staffCampus] : []) : requestedCampuses;
+  const grades = uniqueTexts(readList(raw, 'grades', 'grade'));
+  const englishes = uniqueTexts(readList(raw, 'englishes', 'english'));
+  const maths = uniqueTexts(readList(raw, 'maths', 'math'));
+  const statuses = uniqueTexts(readList(raw, 'statuses', 'status'));
   return {
     allInScope: raw.allInScope === true,
-    kind: kindRaw === 'external' || kindRaw === 'student' || kindRaw === 'guardian' || kindRaw === 'linked' ? kindRaw : 'all',
-    campus: role === 'teacher' ? staffCampus : (requestedCampus && requestedCampus !== 'ALL' && requestedCampus !== '全校舎' ? requestedCampus : ''),
-    grade: text(raw.grade),
-    english: text(raw.english),
-    math: text(raw.math),
-    status: text(raw.status),
+    kind: kinds[0] || 'all',
+    kinds,
+    campus: campuses[0] || '',
+    campuses,
+    grade: grades[0] || '',
+    grades,
+    english: englishes[0] || '',
+    englishes,
+    math: maths[0] || '',
+    maths,
+    status: statuses[0] || '',
+    statuses,
   };
 }
 
@@ -85,14 +121,14 @@ export async function resolveBroadcastTargets(
     };
   }
   const classMap = new Map(students.rows.map((row) => [text(row.id), row]));
-  const optionCampus = role === 'teacher' ? staffCampus : filter.campus;
+  const optionCampuses = role === 'teacher' ? (staffCampus ? [staffCampus] : []) : filter.campuses;
   const grades: string[] = [];
   const english: string[] = [];
   const math: string[] = [];
   const statuses: string[] = [...FIXED_STATUSES];
   for (const row of students.rows) {
     if (row.is_pending_delete === true) continue;
-    if (optionCampus && text(row.branch_id) !== optionCampus) continue;
+    if (optionCampuses.length > 0 && !optionCampuses.includes(text(row.branch_id))) continue;
     const grade = text(row.grade);
     const englishClass = text(row.english);
     const mathClass = text(row.math);
@@ -130,26 +166,27 @@ export async function resolveBroadcastTargets(
 
     if (contact.is_blocked) continue;
     if (!canAccessContact(role, staffCampus, contact, contact.students)) continue;
-    if (!filter.allInScope) {
-      if (filter.kind === 'external' && contact.contact_type !== 'external') continue;
-      if (filter.kind === 'linked' && contact.contact_type !== 'linked') continue;
-      if (filter.kind === 'student' && !contact.students.some((student) => student.relation_type === 'student')) continue;
-      if (filter.kind === 'guardian' && !contact.students.some((student) => student.relation_type === 'guardian')) continue;
-      if (filter.status && contact.status !== filter.status) continue;
-      if (filter.campus) {
-        const campusMatch = contact.students.length > 0
-          ? contact.students.some((student) => student.branch_id === filter.campus)
-          : contact.branch_hint === filter.campus;
-        if (!campusMatch) continue;
-      }
-      if (filter.grade && !contact.students.some((student) => student.grade === filter.grade)) continue;
-      if (filter.english && !contact.students.some((student) => text(classMap.get(student.student_id)?.english) === filter.english)) continue;
-      if (filter.math && !contact.students.some((student) => text(classMap.get(student.student_id)?.math) === filter.math)) continue;
-    } else if (filter.campus) {
+    if (filter.campuses.length > 0) {
       const campusMatch = contact.students.length > 0
-        ? contact.students.some((student) => student.branch_id === filter.campus)
-        : contact.branch_hint === filter.campus;
+        ? contact.students.some((student) => filter.campuses.includes(student.branch_id))
+        : filter.campuses.includes(contact.branch_hint);
       if (!campusMatch) continue;
+    }
+    if (!filter.allInScope) {
+      if (filter.kinds.length > 0) {
+        const kindMatch = filter.kinds.some((kind) => {
+          if (kind === 'external') return contact.contact_type === 'external';
+          if (kind === 'linked') return contact.contact_type === 'linked';
+          if (kind === 'student') return contact.students.some((student) => student.relation_type === 'student');
+          if (kind === 'guardian') return contact.students.some((student) => student.relation_type === 'guardian');
+          return false;
+        });
+        if (!kindMatch) continue;
+      }
+      if (filter.statuses.length > 0 && !filter.statuses.includes(contact.status)) continue;
+      if (filter.grades.length > 0 && !contact.students.some((student) => filter.grades.includes(student.grade))) continue;
+      if (filter.englishes.length > 0 && !contact.students.some((student) => filter.englishes.includes(text(classMap.get(student.student_id)?.english)))) continue;
+      if (filter.maths.length > 0 && !contact.students.some((student) => filter.maths.includes(text(classMap.get(student.student_id)?.math)))) continue;
     }
 
     const lineUserId = lineUserMap.get(contact.id) || '';

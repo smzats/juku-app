@@ -1,16 +1,19 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import LineTalkText from '@/components/LineTalkText';
 import { supabase } from '@/lib/supabase';
+
+type BroadcastKind = 'external' | 'student' | 'guardian' | 'linked';
 
 type BroadcastFilter = {
   allInScope: boolean;
-  kind: 'all' | 'external' | 'student' | 'guardian' | 'linked';
-  campus: string;
-  grade: string;
-  english: string;
-  math: string;
-  status: string;
+  kinds: BroadcastKind[];
+  campuses: string[];
+  grades: string[];
+  englishes: string[];
+  maths: string[];
+  statuses: string[];
 };
 
 type FilterOptions = {
@@ -33,8 +36,19 @@ type BroadcastHistory = {
   created_at: string;
 };
 
+const KIND_OPTIONS: Array<{ id: BroadcastKind; label: string }> = [
+  { id: 'external', label: '外部' },
+  { id: 'student', label: '生徒' },
+  { id: 'guardian', label: '保護者' },
+  { id: 'linked', label: '連携済' },
+];
+
 function text(value: unknown): string {
   return value == null ? '' : String(value).trim();
+}
+
+function toggleValue(list: string[], value: string): string[] {
+  return list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
 }
 
 async function staffJson<T>(path: string, init?: RequestInit): Promise<T> {
@@ -71,6 +85,29 @@ async function compressImage(file: File): Promise<Blob> {
   return blob;
 }
 
+function Chip({
+  label,
+  selected,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  selected: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  const className = disabled
+    ? 'rounded-full border border-slate-200 bg-slate-100 px-3 py-1.5 text-[11px] font-black text-slate-400 cursor-not-allowed'
+    : selected
+      ? 'rounded-full bg-slate-900 px-3 py-1.5 text-[11px] font-black text-white'
+      : 'rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-black text-slate-700';
+  return (
+    <button type="button" disabled={disabled} onClick={onClick} className={className}>
+      {label}
+    </button>
+  );
+}
+
 export default function LineBroadcastTab({
   role,
   viewerCampus,
@@ -84,12 +121,12 @@ export default function LineBroadcastTab({
   const [previewUrl, setPreviewUrl] = useState('');
   const [filter, setFilter] = useState<BroadcastFilter>({
     allInScope: true,
-    kind: 'all',
-    campus: role === 'teacher' ? viewerCampus : 'ALL',
-    grade: '',
-    english: '',
-    math: '',
-    status: '',
+    kinds: [],
+    campuses: role === 'teacher' && viewerCampus ? [viewerCampus] : [],
+    grades: [],
+    englishes: [],
+    maths: [],
+    statuses: [],
   });
   const [options, setOptions] = useState<FilterOptions>({ campuses: [], grades: [], english: [], math: [], statuses: [] });
   const [count, setCount] = useState(0);
@@ -100,8 +137,19 @@ export default function LineBroadcastTab({
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const targetFilter = useMemo(() => ({
-    ...filter,
-    campus: role === 'teacher' ? viewerCampus : filter.campus,
+    allInScope: filter.allInScope,
+    kinds: filter.kinds,
+    campuses: role === 'teacher' ? (viewerCampus ? [viewerCampus] : []) : filter.campuses,
+    grades: filter.grades,
+    englishes: filter.englishes,
+    maths: filter.maths,
+    statuses: filter.statuses,
+    kind: filter.kinds[0] || 'all',
+    campus: role === 'teacher' ? viewerCampus : (filter.campuses[0] || 'ALL'),
+    grade: filter.grades[0] || '',
+    english: filter.englishes[0] || '',
+    math: filter.maths[0] || '',
+    status: filter.statuses[0] || '',
   }), [filter, role, viewerCampus]);
 
   const loadPreview = useCallback(async () => {
@@ -145,7 +193,11 @@ export default function LineBroadcastTab({
 
   useEffect(() => {
     if (role === 'teacher' && viewerCampus) {
-      setFilter((current) => (current.campus === viewerCampus ? current : { ...current, campus: viewerCampus }));
+      setFilter((current) => (
+        current.campuses.length === 1 && current.campuses[0] === viewerCampus
+          ? current
+          : { ...current, campuses: [viewerCampus] }
+      ));
     }
   }, [role, viewerCampus]);
 
@@ -180,10 +232,6 @@ export default function LineBroadcastTab({
     }
   };
 
-  const filterSelectClass = filter.allInScope
-    ? 'rounded-2xl border border-slate-200 bg-slate-100 px-3 py-2 text-xs font-bold text-slate-400 cursor-not-allowed'
-    : 'rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700';
-
   const historyStatus = (item: BroadcastHistory) => {
     if (item.status === 'failed' && item.recipient_count > 0) return `一部失敗（${item.recipient_count}人送信済）`;
     if (item.status === 'failed') return '送信失敗';
@@ -215,6 +263,12 @@ export default function LineBroadcastTab({
     }
   };
 
+  const campusScopeLabel = role === 'teacher'
+    ? (viewerCampus || '自校舎')
+    : (filter.campuses.length === 0 ? '全校舎' : filter.campuses.join('・'));
+  const allLabel = `全員に配信（${campusScopeLabel}・ブロック除く）`;
+  const filtersLocked = filter.allInScope;
+
   return (
     <div className="space-y-4">
       {banner && <p className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs font-bold text-amber-800">{banner}</p>}
@@ -238,66 +292,155 @@ export default function LineBroadcastTab({
           </div>
         </section>
 
-        <section className="rounded-3xl border border-slate-200 bg-slate-100 p-4">
-          <p className="mb-3 text-xs font-black text-slate-500">スマホ風プレビュー</p>
-          <div className="mx-auto max-w-xs space-y-2 rounded-[2rem] border border-slate-300 bg-white p-4">
-            {body && <div className="rounded-2xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white whitespace-pre-wrap">{body}</div>}
-            {previewUrl && <img src={previewUrl} alt="" className="w-full rounded-2xl object-cover" />}
-            {!body && !previewUrl && <p className="text-xs font-bold text-slate-400">本文または画像を入力すると表示されます。</p>}
+        <section className="rounded-3xl border border-slate-200 bg-white p-4">
+          <p className="mb-3 text-xs font-black text-slate-500">プレビュー</p>
+          <div className="mx-auto max-h-80 max-w-xs overflow-y-auto rounded-[2rem] bg-[#8CABD9] p-4">
+            {!body && !previewUrl ? (
+              <p className="text-xs font-bold text-white">本文または画像を入力すると表示されます。</p>
+            ) : (
+              <div className="flex items-end gap-2">
+                <img src="/logo.png" alt="" className="h-8 w-8 shrink-0 rounded-full object-cover" />
+                <div className="relative max-w-[16rem] rounded-2xl rounded-bl-sm bg-white px-3 py-2 shadow-sm">
+                  <span className="absolute -left-1 bottom-2 h-0 w-0 border-y-[6px] border-r-[8px] border-y-transparent border-r-white" />
+                  {body && <LineTalkText text={body} className="whitespace-pre-wrap break-all text-xs font-bold text-[#111827]" />}
+                  {previewUrl && <img src={previewUrl} alt="" className="mt-2 w-full rounded-xl object-cover" />}
+                </div>
+              </div>
+            )}
           </div>
         </section>
       </div>
 
       <section className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4">
-        <label className="flex items-center gap-2 text-xs font-bold text-slate-700">
-          <input type="checkbox" checked={filter.allInScope} onChange={(event) => setFilter((current) => ({ ...current, allInScope: event.target.checked }))} />
-          全員に配信（選択校舎内・ブロック除く）
-        </label>
-        {filter.allInScope && (
-          <p className="text-[11px] font-bold text-slate-500">※チェックを外すと区分・学年・クラス等で絞り込めます</p>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <select disabled={filter.allInScope} value={filter.kind} onChange={(event) => setFilter((current) => ({ ...current, kind: event.target.value as BroadcastFilter['kind'] }))} className={filterSelectClass}>
-            <option value="all">区分すべて</option>
-            <option value="external">外部</option>
-            <option value="student">生徒</option>
-            <option value="guardian">保護者</option>
-            <option value="linked">連携済のみ</option>
-          </select>
-          {role === 'admin' ? (
-            <select value={filter.campus} onChange={(event) => setFilter((current) => ({ ...current, campus: event.target.value }))} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold">
-              <option value="ALL">全校舎</option>
-              {options.campuses.map((item) => <option key={item} value={item}>{item}</option>)}
-            </select>
-          ) : (
-            <span className="rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600">{viewerCampus || '自校舎'}</span>
-          )}
-          <select disabled={filter.allInScope} value={filter.grade} onChange={(event) => setFilter((current) => ({ ...current, grade: event.target.value }))} className={filterSelectClass}>
-            <option value="">全学年</option>
-            {options.grades.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
-          <select disabled={filter.allInScope} value={filter.english} onChange={(event) => setFilter((current) => ({ ...current, english: event.target.value }))} className={filterSelectClass}>
-            <option value="">英語クラスすべて</option>
-            {options.english.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
-          <select disabled={filter.allInScope} value={filter.math} onChange={(event) => setFilter((current) => ({ ...current, math: event.target.value }))} className={filterSelectClass}>
-            <option value="">数学クラスすべて</option>
-            {options.math.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
-          <select disabled={filter.allInScope} value={filter.status} onChange={(event) => setFilter((current) => ({ ...current, status: event.target.value }))} className={filterSelectClass}>
-            <option value="">ステータスすべて</option>
-            {options.statuses.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-black text-slate-800">{allLabel}</p>
+            <p className="mt-1 text-[11px] font-bold text-slate-500">
+              {filter.allInScope
+                ? 'オンのときは、選んだ校舎の友だち全員が対象です。区分・学年・クラス・ステータスは使いません。'
+                : 'オフのときは、未選択の項目はすべて対象です。同じ項目で複数選ぶと、どれかに当てはまれば対象です。'}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={filter.allInScope}
+            onClick={() => setFilter((current) => ({ ...current, allInScope: !current.allInScope }))}
+            className={filter.allInScope
+              ? 'relative h-7 w-12 shrink-0 rounded-full bg-emerald-600'
+              : 'relative h-7 w-12 shrink-0 rounded-full bg-slate-300'}
+          >
+            <span className={filter.allInScope
+              ? 'absolute right-1 top-1 h-5 w-5 rounded-full bg-white'
+              : 'absolute left-1 top-1 h-5 w-5 rounded-full bg-white'}
+            />
+          </button>
         </div>
-        {!filter.allInScope && options.grades.length === 0 && (
-          <p className="text-[11px] font-bold text-slate-500">学年の候補はまだありません。管轄内の生徒データが入ると選べます。</p>
-        )}
-        {!filter.allInScope && options.english.length === 0 && (
-          <p className="text-[11px] font-bold text-slate-500">英語クラスの候補はまだありません。</p>
-        )}
-        {!filter.allInScope && options.math.length === 0 && (
-          <p className="text-[11px] font-bold text-slate-500">数学クラスの候補はまだありません。</p>
-        )}
+
+        <div className="space-y-2">
+          <p className="text-[11px] font-black text-slate-500">校舎</p>
+          <div className="flex flex-wrap gap-2">
+            {role === 'admin' ? (
+              <>
+                <Chip
+                  label="全校舎"
+                  selected={filter.campuses.length === 0}
+                  onClick={() => setFilter((current) => ({ ...current, campuses: [] }))}
+                />
+                {options.campuses.map((item) => (
+                  <Chip
+                    key={item}
+                    label={item}
+                    selected={filter.campuses.includes(item)}
+                    onClick={() => setFilter((current) => ({ ...current, campuses: toggleValue(current.campuses, item) }))}
+                  />
+                ))}
+              </>
+            ) : (
+              <Chip label={viewerCampus || '自校舎'} selected disabled onClick={() => undefined} />
+            )}
+          </div>
+        </div>
+
+        <div className={filtersLocked ? 'space-y-3 rounded-2xl bg-slate-50 p-3 opacity-60' : 'space-y-3'}>
+          {filtersLocked && (
+            <p className="text-[11px] font-bold text-slate-500">グレー表示の項目は、全員に配信がオンのため使われません。</p>
+          )}
+          <div className="space-y-2">
+            <p className="text-[11px] font-black text-slate-500">区分 {filter.kinds.length === 0 ? '（未選択＝すべて）' : ''}</p>
+            <div className="flex flex-wrap gap-2">
+              {KIND_OPTIONS.map((item) => (
+                <Chip
+                  key={item.id}
+                  label={item.label}
+                  selected={filter.kinds.includes(item.id)}
+                  disabled={filtersLocked}
+                  onClick={() => setFilter((current) => ({ ...current, kinds: toggleValue(current.kinds, item.id) as BroadcastKind[] }))}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="space-y-2">
+            <p className="text-[11px] font-black text-slate-500">学年 {filter.grades.length === 0 ? '（未選択＝すべて）' : ''}</p>
+            <div className="flex flex-wrap gap-2">
+              {options.grades.map((item) => (
+                <Chip
+                  key={item}
+                  label={item}
+                  selected={filter.grades.includes(item)}
+                  disabled={filtersLocked}
+                  onClick={() => setFilter((current) => ({ ...current, grades: toggleValue(current.grades, item) }))}
+                />
+              ))}
+              {options.grades.length === 0 && <p className="text-[11px] font-bold text-slate-500">学年の候補はまだありません。</p>}
+            </div>
+          </div>
+          <div className="space-y-2">
+            <p className="text-[11px] font-black text-slate-500">英語クラス {filter.englishes.length === 0 ? '（未選択＝すべて）' : ''}</p>
+            <div className="flex flex-wrap gap-2">
+              {options.english.map((item) => (
+                <Chip
+                  key={item}
+                  label={item}
+                  selected={filter.englishes.includes(item)}
+                  disabled={filtersLocked}
+                  onClick={() => setFilter((current) => ({ ...current, englishes: toggleValue(current.englishes, item) }))}
+                />
+              ))}
+              {options.english.length === 0 && <p className="text-[11px] font-bold text-slate-500">英語クラスの候補はまだありません。</p>}
+            </div>
+          </div>
+          <div className="space-y-2">
+            <p className="text-[11px] font-black text-slate-500">数学クラス {filter.maths.length === 0 ? '（未選択＝すべて）' : ''}</p>
+            <div className="flex flex-wrap gap-2">
+              {options.math.map((item) => (
+                <Chip
+                  key={item}
+                  label={item}
+                  selected={filter.maths.includes(item)}
+                  disabled={filtersLocked}
+                  onClick={() => setFilter((current) => ({ ...current, maths: toggleValue(current.maths, item) }))}
+                />
+              ))}
+              {options.math.length === 0 && <p className="text-[11px] font-bold text-slate-500">数学クラスの候補はまだありません。</p>}
+            </div>
+          </div>
+          <div className="space-y-2">
+            <p className="text-[11px] font-black text-slate-500">ステータス {filter.statuses.length === 0 ? '（未選択＝すべて）' : ''}</p>
+            <div className="flex flex-wrap gap-2">
+              {options.statuses.map((item) => (
+                <Chip
+                  key={item}
+                  label={item}
+                  selected={filter.statuses.includes(item)}
+                  disabled={filtersLocked}
+                  onClick={() => setFilter((current) => ({ ...current, statuses: toggleValue(current.statuses, item) }))}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+
         <p className="text-sm font-black text-slate-800">配信対象：{count}人（重複排除・ブロック除く）</p>
         <button
           type="button"
