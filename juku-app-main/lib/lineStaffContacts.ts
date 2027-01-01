@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchAllRows } from '@/lib/examAuth';
 import { listCampusOptions } from '@/lib/examPlanCsv';
 import {
+  compareLineContacts,
   contactKind,
   contactKindLabel,
   matchesGradeFilter,
@@ -202,7 +203,7 @@ export async function loadStaffContacts(
     views.push(view);
   }
 
-  views.sort((a, b) => Date.parse(b.last_message_at || '0') - Date.parse(a.last_message_at || '0'));
+  views.sort(compareLineContacts);
   return { contacts: views, campuses: campuses.campuses, error: null, missingSchema: false };
 }
 

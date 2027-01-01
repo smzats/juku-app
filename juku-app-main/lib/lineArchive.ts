@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchAllRows } from '@/lib/examAuth';
 import { schemaMissing } from '@/lib/lineContacts';
-import { BROADCAST_DELETE_DAYS, MESSAGE_ARCHIVE_DAYS, cutoffIso } from '@/lib/lineRetention';
+import { BROADCAST_DELETE_MONTHS, MESSAGE_ARCHIVE_DAYS, cutoffIso, cutoffMonthsIso } from '@/lib/lineRetention';
 
 function text(value: unknown): string {
   return value == null ? '' : String(value).trim();
@@ -44,7 +44,7 @@ export async function buildLineArchive(
   cutoffOnly: boolean,
 ): Promise<{ records: ArchiveRecord[]; messageIds: string[]; broadcastIds: string[]; error: string | null; missingSchema: boolean }> {
   const messageCutoff = cutoffIso(MESSAGE_ARCHIVE_DAYS);
-  const broadcastCutoff = cutoffIso(BROADCAST_DELETE_DAYS);
+  const broadcastCutoff = cutoffMonthsIso(BROADCAST_DELETE_MONTHS);
   const records: ArchiveRecord[] = [];
   const messageIds: string[] = [];
   const broadcastIds: string[] = [];

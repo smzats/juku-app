@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchAllRows } from '@/lib/examAuth';
 import { LINE_MEDIA_BUCKET } from '@/lib/lineBroadcasts';
 import { schemaMissing } from '@/lib/lineContacts';
-import { BROADCAST_DELETE_DAYS, MESSAGE_ARCHIVE_DAYS, MESSAGE_DELETE_UNARCHIVED_DAYS, cutoffIso } from '@/lib/lineRetention';
+import { BROADCAST_DELETE_MONTHS, MESSAGE_ARCHIVE_DAYS, MESSAGE_DELETE_UNARCHIVED_DAYS, cutoffIso, cutoffMonthsIso } from '@/lib/lineRetention';
 
 function text(value: unknown): string {
   return value == null ? '' : String(value).trim();
@@ -46,7 +46,7 @@ export async function previewLineCleanup(admin: SupabaseClient): Promise<{
   const now = new Date().toISOString();
   const archiveCutoff = cutoffIso(MESSAGE_ARCHIVE_DAYS);
   const unarchivedCutoff = cutoffIso(MESSAGE_DELETE_UNARCHIVED_DAYS);
-  const broadcastCutoff = cutoffIso(BROADCAST_DELETE_DAYS);
+  const broadcastCutoff = cutoffMonthsIso(BROADCAST_DELETE_MONTHS);
   const messages = await fetchAllRows<MessageRow>(admin, 'line_messages', 'id,media_path,created_at,archived_at');
   if (messages.error) {
     return { preview: null, error: messages.error, missingSchema: schemaMissing(messages.error) };
