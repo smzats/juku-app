@@ -1,6 +1,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchAllRows } from '@/lib/examAuth';
 import { listCampusOptions } from '@/lib/examPlanCsv';
+import {
+  contactKind,
+  contactKindLabel,
+  matchesGradeFilter,
+  normalizeLineStatus,
+  parseLineKind,
+  type LineKindValue,
+} from '@/lib/lineContactMeta';
 import { schemaMissing } from '@/lib/lineContacts';
 
 export type LineStaffRole = 'admin' | 'teacher';
@@ -19,6 +27,8 @@ export type LineContactView = {
   picture_url: string;
   admin_label: string;
   contact_type: 'external' | 'linked';
+  kind: LineKindValue;
+  kind_label: string;
   is_blocked: boolean;
   last_message_at: string;
   unread_count: number;
@@ -75,7 +85,8 @@ type AttemptRow = {
 };
 
 export type ContactFilters = {
-  kind: 'all' | 'linked' | 'external';
+  kind: 'all' | LineKindValue;
+  status: string;
   campus: string;
   grade: string;
   includeBlocked: boolean;
@@ -163,17 +174,20 @@ export async function loadStaffContacts(
         relation_type: text(link.relation_type) === 'guardian' ? 'guardian' : 'student',
       });
     }
+    const kind = contactKind(linked);
     const view: LineContactView = {
       id,
       display_name: text(row.display_name),
       picture_url: text(row.picture_url),
       admin_label: text(row.admin_label),
       contact_type: linked.length > 0 ? 'linked' : 'external',
+      kind,
+      kind_label: contactKindLabel(kind),
       is_blocked: row.is_blocked === true,
       last_message_at: text(row.last_message_at),
       unread_count: Number(row.unread_count || 0) || 0,
       branch_hint: text(row.branch_hint),
-      status: text(row.status),
+      status: normalizeLineStatus(row.status, linked.length > 0),
       students: linked,
       isLocked: false,
       lockedUntil: '',
@@ -196,16 +210,16 @@ export function filterContacts(contacts: LineContactView[], filters: ContactFilt
   const keyword = filters.keyword.toLowerCase();
   return contacts.filter((contact) => {
     if (!filters.includeBlocked && contact.is_blocked) return false;
-    if (filters.kind === 'linked' && contact.contact_type !== 'linked') return false;
-    if (filters.kind === 'external' && contact.contact_type !== 'external') return false;
+    if (filters.kind !== 'all' && contact.kind !== filters.kind) return false;
+    if (filters.status && contact.status !== filters.status) return false;
     if (filters.unreadOnly && contact.unread_count <= 0) return false;
-    if (filters.grade && !contact.students.some((student) => student.grade === filters.grade)) return false;
+    if (filters.grade && !matchesGradeFilter(filters.grade, contact.status, contact.students)) return false;
     if (!matchesCampusFilter(filters.campus, contact)) return false;
     if (!keyword) return true;
     const haystack = [
       contact.display_name,
-      contact.admin_label,
       contact.status,
+      contact.kind_label,
       ...contact.students.flatMap((student) => [student.student_id, student.name]),
     ].join(' ').toLowerCase();
     return haystack.includes(keyword);
@@ -297,7 +311,7 @@ export function buildContactsCsv(contacts: LineContactView[]): string {
   const rows = contacts.map((contact) => [
     contact.display_name,
     contact.admin_label,
-    contact.contact_type === 'linked' ? '連携済' : '外部',
+    contact.kind_label,
     contact.students.map((student) => `${student.name}(${student.student_id}/${student.relation_type === 'guardian' ? '保護者' : '生徒'})`).join(' / '),
     contact.students.map((student) => student.branch_id).filter(Boolean).join(' / ') || contact.branch_hint,
     contact.students.map((student) => student.grade).filter(Boolean).join(' / '),
@@ -310,13 +324,13 @@ export function buildContactsCsv(contacts: LineContactView[]): string {
 }
 
 export function parseContactFilters(url: URL, role: LineStaffRole, staffCampus: string): ContactFilters {
-  const kindRaw = text(url.searchParams.get('kind'));
   const requestedCampus = text(url.searchParams.get('campus') || url.searchParams.get('branch_id'));
   const campus = role === 'teacher'
     ? staffCampus
     : (requestedCampus && requestedCampus !== 'ALL' && requestedCampus !== '全校舎' ? requestedCampus : '');
   return {
-    kind: kindRaw === 'linked' || kindRaw === 'external' ? kindRaw : 'all',
+    kind: parseLineKind(url.searchParams.get('kind')),
+    status: text(url.searchParams.get('status')),
     campus,
     grade: text(url.searchParams.get('grade')),
     includeBlocked: url.searchParams.get('includeBlocked') === '1',

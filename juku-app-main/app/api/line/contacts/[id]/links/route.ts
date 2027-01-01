@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { shouldPromoteLinkedStatus } from '@/lib/lineContactMeta';
 import { requireLineStaff } from '@/lib/lineStaffAuth';
 import { loadContactForStaff } from '@/lib/lineStaffContacts';
 
@@ -52,6 +53,8 @@ export async function POST(request: Request, { params }: { params: { id: string 
   }, { onConflict: 'line_contact_id,student_id' });
   if (linked.error) return NextResponse.json({ error: linked.error.message }, { status: 500 });
 
-  await auth.admin.from('line_contacts').update({ contact_type: 'linked' }).eq('id', loaded.contact.id);
+  const contactPatch: Record<string, unknown> = { contact_type: 'linked' };
+  if (shouldPromoteLinkedStatus(loaded.contact.status)) contactPatch.status = '塾生';
+  await auth.admin.from('line_contacts').update(contactPatch).eq('id', loaded.contact.id);
   return NextResponse.json({ ok: true });
 }

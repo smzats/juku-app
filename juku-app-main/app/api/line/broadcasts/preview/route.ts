@@ -22,12 +22,14 @@ export async function POST(request: Request) {
       error: resolved.missingSchema ? 'LINE連携のテーブルが未作成です。SQLを実行してください。' : resolved.error,
       recipient_count: 0,
       options: resolved.options,
+      candidates: resolved.candidates,
     }, { status: resolved.missingSchema ? 503 : 500 });
   }
 
   return NextResponse.json({
     recipient_count: resolved.targets.length,
     options: resolved.options,
+    candidates: resolved.candidates,
     role: auth.role,
     viewer_campus: auth.campus,
   });

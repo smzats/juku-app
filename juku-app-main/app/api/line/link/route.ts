@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { shouldPromoteLinkedStatus } from '@/lib/lineContactMeta';
 import { getLineProfile, sendLinePushMessage, verifyLiffIdToken } from '@/lib/lineMessaging';
 import {
   assertLinkAllowed,
@@ -93,7 +94,10 @@ export async function POST(request: Request) {
   }, { onConflict: 'line_contact_id,student_id' });
   if (linked.error) return NextResponse.json({ error: linked.error.message }, { status: 500 });
 
-  await ready.admin.from('line_contacts').update({ contact_type: 'linked' }).eq('id', contact.id);
+  const currentContact = await ready.admin.from('line_contacts').select('status').eq('id', contact.id).limit(1);
+  const contactPatch: Record<string, unknown> = { contact_type: 'linked' };
+  if (shouldPromoteLinkedStatus(currentContact.data?.[0]?.status)) contactPatch.status = '塾生';
+  await ready.admin.from('line_contacts').update(contactPatch).eq('id', contact.id);
 
   let pushSent = !isNewLink;
   let pushError: string | null = null;

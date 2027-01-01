@@ -83,6 +83,7 @@ export async function ensureContact(
     display_name: profile?.displayName || null,
     picture_url: profile?.pictureUrl || null,
     contact_type: 'external',
+    status: '外部',
     followed_at: now,
   }).select('id').limit(1);
   if (inserted.error || !inserted.data?.[0]?.id) return { error: inserted.error?.message || '友だち情報を保存できませんでした。' };

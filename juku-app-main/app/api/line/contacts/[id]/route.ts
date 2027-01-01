@@ -1,11 +1,10 @@
 import { NextResponse } from 'next/server';
 import { LINE_MEDIA_BUCKET } from '@/lib/lineBroadcasts';
 import { requireLineStaff } from '@/lib/lineStaffAuth';
+import { isLineStatus } from '@/lib/lineContactMeta';
 import { loadContactForStaff, schemaError } from '@/lib/lineStaffContacts';
 
 export const runtime = 'nodejs';
-
-const STATUS_VALUES = new Set(['', '外部', '体験', '塾生']);
 
 function text(value: unknown): string {
   return value == null ? '' : String(value).trim();
@@ -37,15 +36,15 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   }
   if (body.status !== undefined) {
     const status = text(body.status);
-    if (!STATUS_VALUES.has(status)) return NextResponse.json({ error: 'ステータスを確認してください。' }, { status: 400 });
-    patch.status = status || null;
+    if (!isLineStatus(status)) return NextResponse.json({ error: 'ステータスを確認してください。' }, { status: 400 });
+    patch.status = status;
   }
   if (body.unread_count !== undefined) {
     if (Number(body.unread_count) !== 0) return NextResponse.json({ error: '未読数は0にだけ戻せます。' }, { status: 400 });
     patch.unread_count = 0;
   }
   if (body.branch_hint !== undefined) {
-    if (loaded.contact.contact_type === 'linked') {
+    if (loaded.contact.students.length > 0) {
       return NextResponse.json({ error: '連携済の友だちは校舎分類を変更できません。' }, { status: 400 });
     }
     const hint = text(body.branch_hint);

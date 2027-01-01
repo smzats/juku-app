@@ -1,17 +1,27 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchAllRows } from '@/lib/examAuth';
+import {
+  LINE_GRADE_FILTERS,
+  LINE_STATUS_VALUES,
+  isLineKind,
+  matchesGradeFilter,
+  parseLineKind,
+  type LineKindValue,
+} from '@/lib/lineContactMeta';
 import { schemaMissing } from '@/lib/lineContacts';
-import { canAccessContact, loadStaffContacts, type LineStaffRole } from '@/lib/lineStaffContacts';
+import { canAccessContact, loadStaffContacts, type LineContactView, type LineStaffRole } from '@/lib/lineStaffContacts';
 
 export const LINE_MEDIA_BUCKET = 'line-media';
 export const LINE_MEDIA_MAX_BYTES = 2 * 1024 * 1024;
 
-export type BroadcastKind = 'all' | 'external' | 'student' | 'guardian' | 'linked';
+export type BroadcastKind = 'all' | LineKindValue | 'external' | 'linked';
 
 export type BroadcastFilter = {
   allInScope: boolean;
+  individual: boolean;
+  contactIds: string[];
   kind: BroadcastKind;
-  kinds: BroadcastKind[];
+  kinds: LineKindValue[];
   campus: string;
   campuses: string[];
   grade: string;
@@ -22,6 +32,18 @@ export type BroadcastFilter = {
   maths: string[];
   status: string;
   statuses: string[];
+};
+
+export type BroadcastCandidate = {
+  id: string;
+  display_name: string;
+  kind: LineKindValue;
+  kind_label: string;
+  status: string;
+  is_blocked: boolean;
+  branch: string;
+  grade: string;
+  students: Array<{ student_id: string; name: string; grade: string; branch_id: string }>;
 };
 
 export type BroadcastTarget = {
@@ -43,7 +65,7 @@ type StudentClassRow = {
   is_pending_delete?: unknown;
 };
 
-const FIXED_STATUSES = ['外部', '体験', '塾生'];
+const FIXED_STATUSES = [...LINE_STATUS_VALUES];
 
 function text(value: unknown): string {
   return value == null ? '' : String(value).trim();
@@ -64,21 +86,25 @@ function readList(raw: Record<string, unknown>, listKey: string, singleKey: stri
   return single ? [single] : [];
 }
 
-function asKind(value: string): BroadcastKind | '' {
-  return value === 'external' || value === 'student' || value === 'guardian' || value === 'linked' ? value : '';
+function asKind(value: string): LineKindValue | '' {
+  const kind = parseLineKind(value);
+  return kind === 'all' ? '' : kind;
 }
 
 export function parseBroadcastFilter(input: unknown, role: LineStaffRole, staffCampus: string): BroadcastFilter {
   const raw = input && typeof input === 'object' ? input as Record<string, unknown> : {};
-  const kinds = uniqueTexts(readList(raw, 'kinds', 'kind')).map(asKind).filter((item): item is BroadcastKind => Boolean(item));
+  const kinds = uniqueTexts(readList(raw, 'kinds', 'kind')).map(asKind).filter((item): item is LineKindValue => Boolean(item) && isLineKind(item));
   const requestedCampuses = uniqueTexts(readList(raw, 'campuses', 'campus')).filter((item) => item !== 'ALL' && item !== '全校舎');
   const campuses = role === 'teacher' ? (staffCampus ? [staffCampus] : []) : requestedCampuses;
   const grades = uniqueTexts(readList(raw, 'grades', 'grade'));
   const englishes = uniqueTexts(readList(raw, 'englishes', 'english'));
   const maths = uniqueTexts(readList(raw, 'maths', 'math'));
   const statuses = uniqueTexts(readList(raw, 'statuses', 'status'));
+  const contactIds = uniqueTexts(Array.isArray(raw.contactIds) ? raw.contactIds : []);
   return {
     allInScope: raw.allInScope === true,
+    individual: raw.individual === true,
+    contactIds,
     kind: kinds[0] || 'all',
     kinds,
     campus: campuses[0] || '',
@@ -91,6 +117,25 @@ export function parseBroadcastFilter(input: unknown, role: LineStaffRole, staffC
     maths,
     status: statuses[0] || '',
     statuses,
+  };
+}
+
+function toCandidate(contact: LineContactView): BroadcastCandidate {
+  return {
+    id: contact.id,
+    display_name: contact.display_name,
+    kind: contact.kind,
+    kind_label: contact.kind_label,
+    status: contact.status,
+    is_blocked: contact.is_blocked,
+    branch: contact.students.map((student) => student.branch_id).filter(Boolean).join(' / ') || contact.branch_hint,
+    grade: contact.students.map((student) => student.grade).filter(Boolean).join(' / '),
+    students: contact.students.map((student) => ({
+      student_id: student.student_id,
+      name: student.name,
+      grade: student.grade,
+      branch_id: student.branch_id,
+    })),
   };
 }
 
@@ -108,6 +153,7 @@ export async function resolveBroadcastTargets(
 ): Promise<{
   targets: BroadcastTarget[];
   options: { campuses: string[]; grades: string[]; english: string[]; math: string[]; statuses: string[] };
+  candidates: BroadcastCandidate[];
   error: string | null;
   missingSchema: boolean;
 }> {
@@ -115,33 +161,23 @@ export async function resolveBroadcastTargets(
   if (students.error) {
     return {
       targets: [],
-      options: { campuses: [], grades: [], english: [], math: [], statuses: [...FIXED_STATUSES] },
+      options: { campuses: [], grades: [...LINE_GRADE_FILTERS], english: [], math: [], statuses: [...FIXED_STATUSES] },
+      candidates: [],
       error: students.error,
       missingSchema: false,
     };
   }
-  const classMap = new Map(students.rows.map((row) => [text(row.id), row]));
-  const optionCampuses = role === 'teacher' ? (staffCampus ? [staffCampus] : []) : filter.campuses;
-  const grades: string[] = [];
+  const grades: string[] = [...LINE_GRADE_FILTERS];
   const english: string[] = [];
   const math: string[] = [];
   const statuses: string[] = [...FIXED_STATUSES];
-  for (const row of students.rows) {
-    if (row.is_pending_delete === true) continue;
-    if (optionCampuses.length > 0 && !optionCampuses.includes(text(row.branch_id))) continue;
-    const grade = text(row.grade);
-    const englishClass = text(row.english);
-    const mathClass = text(row.math);
-    if (grade && !grades.includes(grade)) grades.push(grade);
-    if (englishClass && !english.includes(englishClass)) english.push(englishClass);
-    if (mathClass && !math.includes(mathClass)) math.push(mathClass);
-  }
 
   const loaded = await loadStaffContacts(admin, role, staffCampus);
   if (loaded.error) {
     return {
       targets: [],
       options: { campuses: [], grades, english, math, statuses },
+      candidates: [],
       error: loaded.error,
       missingSchema: loaded.missingSchema,
     };
@@ -152,6 +188,7 @@ export async function resolveBroadcastTargets(
     return {
       targets: [],
       options: { campuses: loaded.campuses, grades, english, math, statuses },
+      candidates: [],
       error: rawContacts.error,
       missingSchema: schemaMissing(rawContacts.error),
     };
@@ -160,33 +197,27 @@ export async function resolveBroadcastTargets(
 
   const seenUsers = new Set<string>();
   const targets: BroadcastTarget[] = [];
+  const candidates: BroadcastCandidate[] = [];
 
   for (const contact of loaded.contacts) {
     if (contact.status && !statuses.includes(contact.status)) statuses.push(contact.status);
+    if (!canAccessContact(role, staffCampus, contact, contact.students)) continue;
+    candidates.push(toCandidate(contact));
 
     if (contact.is_blocked) continue;
-    if (!canAccessContact(role, staffCampus, contact, contact.students)) continue;
-    if (filter.campuses.length > 0) {
-      const campusMatch = contact.students.length > 0
-        ? contact.students.some((student) => filter.campuses.includes(student.branch_id))
-        : filter.campuses.includes(contact.branch_hint);
-      if (!campusMatch) continue;
-    }
-    if (!filter.allInScope) {
-      if (filter.kinds.length > 0) {
-        const kindMatch = filter.kinds.some((kind) => {
-          if (kind === 'external') return contact.contact_type === 'external';
-          if (kind === 'linked') return contact.contact_type === 'linked';
-          if (kind === 'student') return contact.students.some((student) => student.relation_type === 'student');
-          if (kind === 'guardian') return contact.students.some((student) => student.relation_type === 'guardian');
-          return false;
-        });
-        if (!kindMatch) continue;
+    if (filter.individual) {
+      if (!filter.contactIds.includes(contact.id)) continue;
+    } else {
+      if (filter.campuses.length > 0) {
+        const campusMatch = contact.students.length > 0
+          ? contact.students.some((student) => filter.campuses.includes(student.branch_id))
+          : filter.campuses.includes(contact.branch_hint);
+        if (!campusMatch) continue;
       }
-      if (filter.statuses.length > 0 && !filter.statuses.includes(contact.status)) continue;
-      if (filter.grades.length > 0 && !contact.students.some((student) => filter.grades.includes(student.grade))) continue;
-      if (filter.englishes.length > 0 && !contact.students.some((student) => filter.englishes.includes(text(classMap.get(student.student_id)?.english)))) continue;
-      if (filter.maths.length > 0 && !contact.students.some((student) => filter.maths.includes(text(classMap.get(student.student_id)?.math)))) continue;
+      if (!filter.allInScope) {
+        if (filter.kinds.length > 0 && !filter.kinds.includes(contact.kind)) continue;
+        if (filter.grades.length > 0 && !filter.grades.some((grade) => matchesGradeFilter(grade, contact.status, contact.students))) continue;
+      }
     }
 
     const lineUserId = lineUserMap.get(contact.id) || '';
@@ -197,6 +228,7 @@ export async function resolveBroadcastTargets(
 
   return {
     targets,
+    candidates,
     options: {
       campuses: loaded.campuses,
       grades,
