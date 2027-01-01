@@ -66,6 +66,7 @@ export async function POST(request: Request) {
   await clearLinkFailures(ready.admin, verified.lineUserId);
 
   const profile = await getLineProfile(verified.lineUserId);
+  const displayNameFetched = Boolean(text(profile?.displayName));
   const contact = await ensureContact(ready.admin, verified.lineUserId, profile);
   if ('error' in contact) {
     const status = schemaMissing(contact.error) ? 503 : 500;
@@ -94,24 +95,38 @@ export async function POST(request: Request) {
 
   await ready.admin.from('line_contacts').update({ contact_type: 'linked' }).eq('id', contact.id);
 
+  let pushSent = !isNewLink;
+  let pushError: string | null = null;
   if (isNewLink) {
     const studentName = text(directory.student.name);
     const message = studentName ? `${studentName}さんのY-Log連携が完了しました！` : 'Y-Log連携が完了しました！';
     try {
       const pushed = await sendLinePushMessage(verified.lineUserId, message);
+      pushSent = pushed.ok;
+      pushError = pushed.ok ? null : (pushed.error || 'LINEへの送信に失敗しました。');
+      if (!pushed.ok) console.error(`linkPush ${pushError}`);
       if (pushed.ok) {
-        await ready.admin.from('line_messages').insert({
+        const inserted = await ready.admin.from('line_messages').insert({
           line_contact_id: contact.id,
           direction: 'outbound',
           message_type: 'text',
           body: message,
         });
+        if (inserted.error) console.error(`linkPushHistory ${inserted.error.message}`);
       }
-    } catch {
+    } catch (pushFailure) {
+      pushSent = false;
+      pushError = pushFailure instanceof Error ? pushFailure.message : 'LINEへの送信に失敗しました。';
+      console.error(`linkPush ${pushError}`);
     }
   }
 
   const students = await listLinkedStudents(ready.admin, verified.lineUserId);
   if ('error' in students) return NextResponse.json({ error: students.error }, { status: 500 });
-  return NextResponse.json({ students: students.students });
+  return NextResponse.json({
+    students: students.students,
+    pushSent,
+    pushError,
+    displayNameFetched,
+  });
 }

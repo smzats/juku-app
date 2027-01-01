@@ -11,16 +11,20 @@ type LinkedStudent = {
   relation_type: 'student' | 'guardian';
 };
 
-type LiffWindow = Window & {
-  liff?: {
-    init: (config: { liffId: string }) => Promise<void>;
-    isLoggedIn: () => boolean;
-    login: () => void;
-    getIDToken: () => string | null;
-  };
+type LiffApi = {
+  init: (config: { liffId: string }) => Promise<void>;
+  isLoggedIn: () => boolean;
+  login: () => void;
+  getIDToken: () => string | null;
+  getFriendship: () => Promise<{ friendFlag: boolean }>;
+  isInClient: () => boolean;
+  openWindow: (params: { url: string; external?: boolean }) => void;
 };
 
+type LiffWindow = Window & { liff?: LiffApi };
+
 const LINE_ACTING_KEY = 'juku_line_acting';
+const OFFICIAL_ACCOUNT_URL = process.env.NEXT_PUBLIC_LINE_OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@397uppju';
 
 function text(value: unknown): string {
   return value == null ? '' : String(value).trim();
@@ -35,7 +39,32 @@ export default function LineLinkPage() {
   const [students, setStudents] = useState<LinkedStudent[]>([]);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [friendFlag, setFriendFlag] = useState<boolean | null>(null);
+  const [liffInClient, setLiffInClient] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  const refreshFriendship = async (liff: LiffApi) => {
+    try {
+      const friendship = await liff.getFriendship();
+      setFriendFlag(friendship.friendFlag === true);
+      if (friendship.friendFlag === true) setError('');
+      return friendship.friendFlag === true;
+    } catch (friendError) {
+      setFriendFlag(false);
+      setError(friendError instanceof Error ? friendError.message : '友だち状態を確認できませんでした。');
+      return false;
+    }
+  };
+
+  const openOfficialAccount = () => {
+    const liff = (window as LiffWindow).liff;
+    if (liffInClient && liff) {
+      liff.openWindow({ url: OFFICIAL_ACCOUNT_URL, external: true });
+      return;
+    }
+    window.open(OFFICIAL_ACCOUNT_URL, '_blank', 'noopener,noreferrer');
+  };
 
   useEffect(() => {
     const liffId = process.env.NEXT_PUBLIC_LINE_LIFF_ID || '';
@@ -61,11 +90,13 @@ export default function LineLinkPage() {
         }
         const token = liff.getIDToken() || '';
         setIdToken(token);
+        setLiffInClient(liff.isInClient());
         if (!token) {
           setError('LINEのログインを確認できませんでした。');
           setReady(true);
           return;
         }
+        await refreshFriendship(liff);
         const response = await fetch('/api/line/me', { headers: { Authorization: `Bearer ${token}` } });
         const payload = await response.json().catch(() => ({}));
         if (response.ok && Array.isArray(payload.students)) setStudents(payload.students);
@@ -86,8 +117,13 @@ export default function LineLinkPage() {
   }, []);
 
   const linkAccount = async () => {
+    if (friendFlag !== true) {
+      setError('先に公式アカウント（@397uppju）を友だち追加してください');
+      return;
+    }
     setBusy(true);
     setError('');
+    setNotice('');
     try {
       const response = await fetch('/api/line/link', {
         method: 'POST',
@@ -99,6 +135,10 @@ export default function LineLinkPage() {
       setStudents(Array.isArray(payload.students) ? payload.students : []);
       setPassword('');
       setAdding(false);
+      if (payload.pushSent === false) {
+        const reason = typeof payload.pushError === 'string' && payload.pushError ? payload.pushError : '理由不明';
+        setNotice(`連携は保存しましたが、LINEへの自動メッセージ送信に失敗しました（${reason}）`);
+      }
     } catch (linkError) {
       setError(linkError instanceof Error ? linkError.message : '連携できませんでした。');
     } finally {
@@ -147,7 +187,7 @@ export default function LineLinkPage() {
     }
   };
 
-  const showForm = students.length === 0 || adding;
+  const showForm = friendFlag === true && (students.length === 0 || adding);
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-800">
@@ -162,6 +202,32 @@ export default function LineLinkPage() {
 
         {!ready && <p className="text-sm font-bold text-slate-500">LINEを確認しています...</p>}
         {error && <p className="rounded-2xl border border-red-200 bg-red-50 p-3 text-xs font-bold text-red-700">{error}</p>}
+        {notice && <p className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs font-bold text-amber-800">{notice}</p>}
+
+        {ready && friendFlag === false && (
+          <section className="space-y-3 rounded-3xl border border-amber-200 bg-amber-50 p-4">
+            <p className="text-sm font-black text-amber-900">先に公式アカウント（@397uppju）を友だち追加してください</p>
+            {liffInClient ? (
+              <button type="button" onClick={openOfficialAccount} className="w-full rounded-2xl bg-emerald-600 py-3 text-sm font-black text-white">友だち追加</button>
+            ) : (
+              <a href={OFFICIAL_ACCOUNT_URL} target="_blank" rel="noopener noreferrer" className="block w-full rounded-2xl bg-emerald-600 py-3 text-center text-sm font-black text-white">友だち追加</a>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const liff = (window as LiffWindow).liff;
+                if (!liff) {
+                  setError('友だち状態を確認できませんでした。');
+                  return;
+                }
+                void refreshFriendship(liff);
+              }}
+              className="w-full rounded-2xl border border-amber-300 bg-white py-3 text-sm font-black text-amber-900"
+            >
+              友だち追加しました（再確認）
+            </button>
+          </section>
+        )}
 
         {ready && showForm && (
           <form
@@ -258,7 +324,7 @@ export default function LineLinkPage() {
           </section>
         )}
 
-        {ready && students.length > 0 && !adding && (
+        {ready && friendFlag === true && students.length > 0 && !adding && (
           <button
             type="button"
             onClick={() => setAdding(true)}

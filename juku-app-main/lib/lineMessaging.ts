@@ -27,6 +27,29 @@ export function lineEnvStatus(): { secret: boolean; accessToken: boolean; liffId
   };
 }
 
+function summarizeLineError(raw: string): string {
+  const compact = raw.replace(/\s+/g, ' ').trim();
+  let summary = compact.slice(0, 300);
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const parts = ['message', 'error', 'error_description', 'details']
+      .map((key) => parsed[key])
+      .filter((value): value is string => typeof value === 'string' && value.trim().length > 0);
+    if (parts.length > 0) summary = parts.join(': ').slice(0, 300);
+  } catch {
+    summary = compact.slice(0, 300);
+  }
+  return summary
+    .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
+    .replace(/(access_token|id_token|client_secret|channel_secret)=([^&\s]+)/gi, '$1=[redacted]');
+}
+
+function logLineHttpError(name: string, status: number, raw: string): string {
+  const detail = summarizeLineError(raw) || 'empty body';
+  console.error(`${name} HTTP ${status} ${detail}`);
+  return detail;
+}
+
 export function verifyLineSignature(rawBody: string, signature: string | null): boolean {
   const secret = channelSecret();
   if (!secret || !signature) return false;
@@ -50,7 +73,17 @@ export async function verifyLiffIdToken(idToken: string): Promise<{ lineUserId: 
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body,
   });
-  const payload = await response.json().catch(() => ({})) as { iss?: unknown; sub?: unknown; aud?: unknown; exp?: unknown };
+  const raw = await response.text().catch(() => '');
+  if (!response.ok) {
+    logLineHttpError('verifyLiffIdToken', response.status, raw);
+    return { error: 'LINEのログインを確認できませんでした。', status: 401 };
+  }
+  let payload: { iss?: unknown; sub?: unknown; aud?: unknown; exp?: unknown } = {};
+  try {
+    payload = JSON.parse(raw || '{}') as { iss?: unknown; sub?: unknown; aud?: unknown; exp?: unknown };
+  } catch {
+    return { error: 'LINEのログインを確認できませんでした。', status: 401 };
+  }
   const lineUserId = typeof payload.sub === 'string' ? payload.sub.trim() : '';
   const audience = typeof payload.aud === 'string' ? payload.aud.trim() : '';
   const issuer = typeof payload.iss === 'string' ? payload.iss.trim() : '';
@@ -75,8 +108,17 @@ export async function getLineProfile(lineUserId: string): Promise<LineProfile | 
     const response = await fetch(`https://api.line.me/v2/bot/profile/${encodeURIComponent(lineUserId)}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (!response.ok) return null;
-    const payload = await response.json().catch(() => ({})) as { displayName?: unknown; pictureUrl?: unknown };
+    const raw = await response.text().catch(() => '');
+    if (!response.ok) {
+      logLineHttpError('getLineProfile', response.status, raw);
+      return null;
+    }
+    let payload: { displayName?: unknown; pictureUrl?: unknown } = {};
+    try {
+      payload = JSON.parse(raw || '{}') as { displayName?: unknown; pictureUrl?: unknown };
+    } catch {
+      return null;
+    }
     return {
       displayName: typeof payload.displayName === 'string' ? payload.displayName : '',
       pictureUrl: typeof payload.pictureUrl === 'string' ? payload.pictureUrl : '',
@@ -98,7 +140,9 @@ async function postLineMessage(path: string, body: unknown): Promise<LinePushRes
     body: JSON.stringify(body),
   });
   if (response.ok) return { ok: true, error: null };
-  return { ok: false, error: 'LINEへの送信に失敗しました。' };
+  const raw = await response.text().catch(() => '');
+  const detail = logLineHttpError('postLineMessage', response.status, raw);
+  return { ok: false, error: `LINEへの送信に失敗しました。（${response.status} ${detail}）` };
 }
 
 export function sendLinePushMessage(lineUserId: string, text: string): Promise<LinePushResult> {
