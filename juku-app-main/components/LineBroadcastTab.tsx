@@ -68,26 +68,60 @@ async function staffJson<T>(path: string, init?: RequestInit): Promise<T> {
   return payload as T;
 }
 
-async function compressImage(file: File): Promise<Blob> {
+function isPngFile(file: File): boolean {
+  return file.type === 'image/png' || file.name.toLowerCase().endsWith('.png');
+}
+
+function drawBitmap(bitmap: ImageBitmap, width: number, height: number, keepAlpha: boolean): CanvasRenderingContext2D {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', { alpha: keepAlpha });
+  if (!context) throw new Error('画像を圧縮できませんでした。');
+  if (keepAlpha) context.clearRect(0, 0, width, height);
+  context.drawImage(bitmap, 0, 0, width, height);
+  return context;
+}
+
+async function compressPngImage(file: File): Promise<Blob> {
+  const bitmap = await createImageBitmap(file);
+  try {
+    if (bitmap.width <= 1280 && file.size <= 2 * 1024 * 1024) return file;
+    let scale = bitmap.width > 1280 ? 1280 / bitmap.width : 1;
+    let blob: Blob | null = null;
+    while (scale >= 0.15) {
+      const width = Math.max(1, Math.round(bitmap.width * scale));
+      const height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = drawBitmap(bitmap, width, height, true);
+      blob = await new Promise<Blob | null>((resolve) => context.canvas.toBlob(resolve, 'image/png'));
+      if (blob && blob.size <= 2 * 1024 * 1024) return blob;
+      scale *= 0.8;
+    }
+    if (!blob) throw new Error('画像を圧縮できませんでした。');
+    throw new Error('圧縮後も画像サイズが大きすぎます。');
+  } finally {
+    bitmap.close();
+  }
+}
+
+async function compressImage(file: File): Promise<{ blob: Blob; filename: string; mime: 'image/jpeg' | 'image/png' }> {
+  if (isPngFile(file)) {
+    return { blob: await compressPngImage(file), filename: 'line.png', mime: 'image/png' };
+  }
   const bitmap = await createImageBitmap(file);
   const scale = bitmap.width > 1280 ? 1280 / bitmap.width : 1;
   const width = Math.max(1, Math.round(bitmap.width * scale));
   const height = Math.max(1, Math.round(bitmap.height * scale));
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext('2d');
-  if (!context) throw new Error('画像を圧縮できませんでした。');
-  context.drawImage(bitmap, 0, 0, width, height);
+  const context = drawBitmap(bitmap, width, height, false);
   let quality = 0.86;
-  let blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+  let blob = await new Promise<Blob | null>((resolve) => context.canvas.toBlob(resolve, 'image/jpeg', quality));
   while (blob && blob.size > 1024 * 1024 && quality > 0.5) {
     quality -= 0.1;
-    blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+    blob = await new Promise<Blob | null>((resolve) => context.canvas.toBlob(resolve, 'image/jpeg', quality));
   }
   if (!blob) throw new Error('画像を圧縮できませんでした。');
   if (blob.size > 2 * 1024 * 1024) throw new Error('圧縮後も画像サイズが大きすぎます。');
-  return blob;
+  return { blob, filename: 'line.jpg', mime: 'image/jpeg' };
 }
 
 function Chip({
@@ -227,7 +261,7 @@ export default function LineBroadcastTab({
     try {
       const compressed = await compressImage(file);
       const form = new FormData();
-      form.set('file', new File([compressed], 'line.jpg', { type: 'image/jpeg' }));
+      form.set('file', new File([compressed.blob], compressed.filename, { type: compressed.mime }));
       const session = await supabase.auth.getSession();
       const token = session.data.session?.access_token || '';
       const response = await fetch('/api/line/broadcasts/upload', {
