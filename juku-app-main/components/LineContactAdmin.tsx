@@ -122,6 +122,7 @@ export default function LineContactAdmin({
   const [editStatus, setEditStatus] = useState('');
   const [linkStudentId, setLinkStudentId] = useState('');
   const [linkRelation, setLinkRelation] = useState<'student' | 'guardian'>('student');
+  const [deleting, setDeleting] = useState<LineContact | null>(null);
 
   const selected = contacts.find((contact) => contact.id === selectedId) || null;
   const grades = useMemo(() => {
@@ -273,6 +274,34 @@ export default function LineContactAdmin({
       setEditing((refreshed.contacts || []).find((item) => item.id === editing.id) || null);
     } catch (unlinkError) {
       setError(unlinkError instanceof Error ? unlinkError.message : '解除できませんでした。');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteTargetLabel = (contact: LineContact) => {
+    if (contact.display_name) return contact.display_name;
+    if (contact.admin_label) return contact.admin_label;
+    if (contact.students[0]?.name) return contact.students[0].name;
+    return relationLabel(contact);
+  };
+
+  const deleteContact = async () => {
+    if (!deleting) return;
+    setBusy(true);
+    try {
+      await staffFetch(`/api/line/contacts/${encodeURIComponent(deleting.id)}`, { method: 'DELETE' });
+      const deletedId = deleting.id;
+      setDeleting(null);
+      setEditing(null);
+      if (selectedId === deletedId) {
+        setSelectedId('');
+        setTimeline([]);
+        setDraft('');
+      }
+      await loadContacts();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : 'LINE登録を削除できませんでした。');
     } finally {
       setBusy(false);
     }
@@ -451,6 +480,7 @@ export default function LineContactAdmin({
                           <button type="button" disabled={busy} onClick={() => { void unlockContact(contact); }} className="rounded-xl bg-amber-500 px-2 py-1 font-black text-white">ロック解除</button>
                         )}
                         <button type="button" onClick={() => openChat(contact)} className="rounded-xl bg-slate-900 px-2 py-1 font-black text-white">チャットを開く</button>
+                        <button type="button" disabled={busy} onClick={() => setDeleting(contact)} className="rounded-xl border border-red-200 px-2 py-1 font-black text-red-600">このLINE登録を削除</button>
                       </div>
                     </td>
                   </tr>
@@ -513,6 +543,7 @@ export default function LineContactAdmin({
                   <button type="button" disabled={busy} onClick={() => { void unlockContact(selected); }} className="rounded-2xl bg-amber-500 px-3 py-2 text-xs font-black text-white">ロック解除</button>
                 )}
                 <button type="button" onClick={() => openEditor(selected)} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-black text-slate-700">メモ・紐付けを編集</button>
+                <button type="button" disabled={busy} onClick={() => setDeleting(selected)} className="rounded-2xl border border-red-200 px-3 py-2 text-xs font-black text-red-600">このLINE登録を削除</button>
                 {onOpenInterview && (
                   <button type="button" onClick={onOpenInterview} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-black text-slate-700">三者面談ボード</button>
                 )}
@@ -595,10 +626,11 @@ export default function LineContactAdmin({
             </label>
             <div className="space-y-2">
               <p className="text-xs font-black text-slate-700">紐付き生徒</p>
+              <p className="text-[11px] font-bold text-slate-500">「紐付けのみ解除」は生徒との連携だけ外します。LINE登録自体は残ります。</p>
               {editing.students.map((student) => (
                 <div key={student.student_id} className="flex items-center justify-between rounded-2xl border border-slate-200 px-3 py-2">
                   <p className="text-xs font-bold">{student.name}（{student.student_id}）</p>
-                  <button type="button" disabled={busy} onClick={() => { void removeLink(student.student_id); }} className="text-xs font-black text-red-600">解除</button>
+                  <button type="button" disabled={busy} onClick={() => { void removeLink(student.student_id); }} className="text-xs font-black text-red-600">紐付けのみ解除</button>
                 </div>
               ))}
               <div className="flex gap-2">
@@ -610,9 +642,29 @@ export default function LineContactAdmin({
                 <button type="button" disabled={busy} onClick={() => { void addLink(); }} className="rounded-2xl bg-slate-900 px-3 py-2 text-xs font-black text-white">紐付け</button>
               </div>
             </div>
+            <div className="flex flex-wrap justify-between gap-2">
+              <button type="button" disabled={busy} onClick={() => setDeleting(editing)} className="rounded-2xl border border-red-200 px-3 py-2 text-xs font-black text-red-600">このLINE登録を削除</button>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setEditing(null)} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-black text-slate-600">閉じる</button>
+                <button type="button" disabled={busy} onClick={() => { void saveEditor(); }} className="rounded-2xl bg-slate-900 px-3 py-2 text-xs font-black text-white">保存</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleting && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="w-full max-w-md space-y-3 rounded-3xl bg-white p-5">
+            <p className="text-sm font-black text-slate-900">このLINE登録を削除しますか？</p>
+            <p className="text-xs font-bold text-slate-600">対象: {deleteTargetLabel(deleting)}</p>
+            <p className="text-xs font-bold text-slate-600">
+              紐付き生徒: {deleting.students.length === 0 ? 'なし' : deleting.students.map((student) => `${student.name}（${student.student_id}）`).join('、')}
+            </p>
+            <p className="text-xs font-bold text-slate-600">この操作で、対象の表示名・紐付き生徒の連携・チャット履歴が削除されます。生徒マスタは削除しません。</p>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setEditing(null)} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-black text-slate-600">閉じる</button>
-              <button type="button" disabled={busy} onClick={() => { void saveEditor(); }} className="rounded-2xl bg-slate-900 px-3 py-2 text-xs font-black text-white">保存</button>
+              <button type="button" disabled={busy} onClick={() => setDeleting(null)} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-black text-slate-600">戻る</button>
+              <button type="button" disabled={busy} onClick={() => { void deleteContact(); }} className="rounded-2xl bg-red-600 px-3 py-2 text-xs font-black text-white disabled:opacity-50">削除する</button>
             </div>
           </div>
         </div>

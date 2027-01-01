@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { getLineProfile, verifyLiffIdToken } from '@/lib/lineMessaging';
+import { getLineProfile, sendLinePushMessage, verifyLiffIdToken } from '@/lib/lineMessaging';
 import {
   assertLinkAllowed,
   authEmailForStudent,
@@ -72,15 +72,45 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: status === 503 ? 'LINE連携のテーブルが未作成です。' : contact.error }, { status });
   }
 
+  const existingLink = await ready.admin
+    .from('line_student_links')
+    .select('id')
+    .eq('line_contact_id', contact.id)
+    .eq('student_id', studentId)
+    .limit(1);
+  if (existingLink.error) {
+    const status = schemaMissing(existingLink.error.message) ? 503 : 500;
+    return NextResponse.json({ error: status === 503 ? 'LINE連携のテーブルが未作成です。' : existingLink.error.message }, { status });
+  }
+  const isNewLink = !existingLink.data?.[0];
+
   const linked = await ready.admin.from('line_student_links').upsert({
     line_contact_id: contact.id,
-    student_id: text(directory.student.id),
+    student_id: studentId,
     relation_type: relationType,
     verified_at: new Date().toISOString(),
   }, { onConflict: 'line_contact_id,student_id' });
   if (linked.error) return NextResponse.json({ error: linked.error.message }, { status: 500 });
 
   await ready.admin.from('line_contacts').update({ contact_type: 'linked' }).eq('id', contact.id);
+
+  if (isNewLink) {
+    const studentName = text(directory.student.name);
+    const message = studentName ? `${studentName}さんのY-Log連携が完了しました！` : 'Y-Log連携が完了しました！';
+    try {
+      const pushed = await sendLinePushMessage(verified.lineUserId, message);
+      if (pushed.ok) {
+        await ready.admin.from('line_messages').insert({
+          line_contact_id: contact.id,
+          direction: 'outbound',
+          message_type: 'text',
+          body: message,
+        });
+      }
+    } catch {
+    }
+  }
+
   const students = await listLinkedStudents(ready.admin, verified.lineUserId);
   if ('error' in students) return NextResponse.json({ error: students.error }, { status: 500 });
   return NextResponse.json({ students: students.students });

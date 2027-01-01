@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
+import { LINE_MEDIA_BUCKET } from '@/lib/lineBroadcasts';
 import { requireLineStaff } from '@/lib/lineStaffAuth';
-import { loadContactForStaff } from '@/lib/lineStaffContacts';
+import { loadContactForStaff, schemaError } from '@/lib/lineStaffContacts';
 
 export const runtime = 'nodejs';
 
@@ -62,5 +63,48 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   if (Object.keys(patch).length === 0) return NextResponse.json({ error: '更新する項目がありません。' }, { status: 400 });
   const updated = await auth.admin.from('line_contacts').update(patch).eq('id', loaded.contact.id);
   if (updated.error) return NextResponse.json({ error: updated.error.message }, { status: 500 });
+  return NextResponse.json({ ok: true });
+}
+
+export async function DELETE(request: Request, { params }: { params: { id: string } }) {
+  const auth = await requireLineStaff(request);
+  if ('error' in auth) return auth.error;
+
+  const loaded = await loadContactForStaff(auth.admin, auth.role, auth.campus, text(params.id));
+  if ('error' in loaded) {
+    return NextResponse.json({
+      error: loaded.status === 503 ? 'LINE連携のテーブルが未作成です。SQLを実行してください。' : loaded.error,
+    }, { status: loaded.status });
+  }
+
+  const messages = await auth.admin.from('line_messages').select('media_path').eq('line_contact_id', loaded.contact.id);
+  if (messages.error) {
+    return NextResponse.json({
+      error: schemaError(messages.error.message) ? 'LINE連携のテーブルが未作成です。SQLを実行してください。' : messages.error.message,
+    }, { status: schemaError(messages.error.message) ? 503 : 500 });
+  }
+  const mediaPaths: string[] = [];
+  for (const row of messages.data || []) {
+    const mediaPath = text((row as { media_path?: unknown }).media_path);
+    if (mediaPath && !mediaPaths.includes(mediaPath)) mediaPaths.push(mediaPath);
+  }
+
+  const removed = await auth.admin.from('line_contacts').delete().eq('id', loaded.contact.id);
+  if (removed.error) {
+    return NextResponse.json({
+      error: schemaError(removed.error.message) ? 'LINE連携のテーブルが未作成です。SQLを実行してください。' : removed.error.message,
+    }, { status: schemaError(removed.error.message) ? 503 : 500 });
+  }
+
+  await auth.admin.from('line_link_attempts').delete().eq('line_user_id', loaded.lineUserId);
+
+  for (const mediaPath of mediaPaths) {
+    const remainingMessages = await auth.admin.from('line_messages').select('id').eq('media_path', mediaPath).limit(1);
+    const remainingBroadcasts = await auth.admin.from('line_broadcasts').select('id').eq('media_path', mediaPath).limit(1);
+    if (remainingMessages.error || remainingBroadcasts.error) continue;
+    if (remainingMessages.data?.[0] || remainingBroadcasts.data?.[0]) continue;
+    await auth.admin.storage.from(LINE_MEDIA_BUCKET).remove([mediaPath]);
+  }
+
   return NextResponse.json({ ok: true });
 }
