@@ -577,23 +577,6 @@ async function selectAllRows(
   return { data: rows, error: null };
 }
 
-function messageFromStoredRow(row: any): StudentMessage | null {
-  const id = String(row?.id ?? '').trim();
-  const userId = String(row?.user_id ?? row?.student_id ?? '').trim();
-  const body = String(row?.message_content ?? row?.body ?? row?.comment ?? row?.message ?? row?.content ?? '').trim();
-  if (!id || !userId || !body) return null;
-  const read = row?.is_read === true || Boolean(row?.read_at);
-  return {
-    id,
-    user_id: userId,
-    sender_id: String(row?.teacher_id ?? row?.sender_id ?? ''),
-    sender_name: String(row?.sender_name ?? row?.sender ?? '講師'),
-    body,
-    sent_at: String(row?.sent_at ?? row?.created_at ?? new Date().toISOString()),
-    read_at: read ? String(row?.read_at ?? row?.created_at ?? new Date().toISOString()) : null,
-  };
-}
-
 async function insertCommentBatch(
   supabase: { from: (table: string) => any },
   rows: Record<string, unknown>[],
@@ -962,20 +945,9 @@ export interface User {
   isPendingDelete?: boolean;
 }
 
-export interface StudentMessage {
-  id: string;
-  user_id: string;
-  sender_id: string;
-  sender_name: string;
-  body: string;
-  sent_at: string;
-  read_at: string | null;
-}
-
 const APP_SESSION_KEY = 'juku_app_session';
 const EXPLICIT_LOGOUT_KEY = 'juku_explicit_logout';
 const STUDENT_PROFILE_STORAGE_KEY = 'juku_student_profiles';
-const STUDENT_MESSAGE_STORAGE_KEY = 'juku_student_messages';
 const USER_PASSWORD_STORAGE_KEY = 'juku_user_passwords';
 const DEFAULT_LOGIN_PASSWORD = '1234';
 
@@ -1030,14 +1002,6 @@ function saveLocalProfile(userId: string, profile: StudentProfile) {
   const all = readLocalProfiles();
   all[userId] = profile;
   writeLocalJson(STUDENT_PROFILE_STORAGE_KEY, all);
-}
-
-function readLocalMessages(): StudentMessage[] {
-  return readLocalJson<StudentMessage[]>(STUDENT_MESSAGE_STORAGE_KEY, []);
-}
-
-function writeLocalMessages(messages: StudentMessage[]) {
-  writeLocalJson(STUDENT_MESSAGE_STORAGE_KEY, messages);
 }
 
 function readLocalPasswords(): Record<string, string> {
@@ -1156,18 +1120,6 @@ function blankUserForm(role: UserRole = 'student'): User {
     password: '',
     ...emptyStudentProfile(),
   };
-}
-
-function formatMessageTimestamp(date = new Date()): string {
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function formatSentAt(iso: string): string {
-  if (/^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}$/.test(iso)) return iso;
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return formatMessageTimestamp(date);
 }
 
 function StudentProfileFields({
@@ -4783,7 +4735,6 @@ export default function Page() {
   const [usersReady, setUsersReady] = useState(false);
   const [materials, setMaterials] = useState<Material[]>([]);
   const [logs, setLogs] = useState<StudyLog[]>([]);
-  const [messages, setMessages] = useState<StudentMessage[]>([]);
 
   // スケジュール（週間タイムテーブル）
   const [staffTemplates, setStaffTemplates] = useState<Record<StaffScheduleTemplateId, ScheduleSlot[]>>(EMPTY_STAFF_TEMPLATES);
@@ -4794,7 +4745,6 @@ export default function Page() {
   const [slotDraft, setSlotDraft] = useState<ScheduleSlotDraft | null>(null);
   const [scheduleFocusDay, setScheduleFocusDay] = useState<WeekdayId>('mon');
   const [weeklyGoalMinutes, setWeeklyGoalMinutes] = useState<number>(0);
-  const [noticesExpanded, setNoticesExpanded] = useState<boolean>(false);
   const [crownBurst, setCrownBurst] = useState<string | null>(null);
   const favoriteMaterialIds = useMemo(
     () => materials.filter((item) => item.is_favorite).map((item) => item.id),
@@ -4913,8 +4863,6 @@ export default function Page() {
   const [isMaterialCsvModalOpen, setIsMaterialCsvModalOpen] = useState<boolean>(false);
   const [isStudentEditModalOpen, setIsStudentEditModalOpen] = useState<boolean>(false);
   const [isTeacherEditModalOpen, setIsTeacherEditModalOpen] = useState<boolean>(false);
-  const [isNoticeListOpen, setIsNoticeListOpen] = useState<boolean>(false);
-  const [activeNotice, setActiveNotice] = useState<StudentMessage | null>(null);
   const [editingMaterialId, setEditingMaterialId] = useState<string | null>(null);
 
   // 新規ユーザー(教師・生徒・管理者)個別追加フォーム
@@ -4939,9 +4887,7 @@ export default function Page() {
     worldHistory: 'ALL',
     individual: 'ALL',
   });
-  const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [pendingDeleteSelectedIds, setPendingDeleteSelectedIds] = useState<string[]>([]);
-  const [messageDraft, setMessageDraft] = useState<string>('');
 
   // CSVインポート用ステート
   const [csvImportKind, setCsvImportKind] = useState<'student' | 'teacher'>('student');
@@ -5141,34 +5087,6 @@ export default function Page() {
     setMaterials(list);
   }, [fetchMaterials]);
 
-  const fetchStudentMessages = useCallback(async (options?: { silent?: boolean }): Promise<StudentMessage[] | null> => {
-    const viewer = materialViewerRef.current || readAppSession();
-    if (!viewer?.id) return options?.silent ? null : [];
-    const studentView = resolveAppRole(viewer.role, viewer.id, viewer.email) === 'student';
-    const remote = studentView
-      ? await supabase.from('teacher_messages').select('*').eq('student_id', viewer.id)
-      : await selectAllRows(supabase, 'teacher_messages');
-    if (remote.error) {
-      console.error(remote.error);
-      if (!options?.silent) alert('通信エラー: ' + (remote.error.message || 'メッセージの取得に失敗しました'));
-      return options?.silent ? null : [];
-    }
-    return (remote.data || []).flatMap((row: any) => {
-      const message = messageFromStoredRow(row);
-      return message ? [message] : [];
-    });
-  }, [supabase]);
-
-  const refreshTeacherMessages = useCallback(async () => {
-    const loaded = await fetchStudentMessages({ silent: true });
-    if (loaded == null) return;
-    setMessages((prev) => loaded.map((message) => {
-      const existing = prev.find((item) => item.id === message.id);
-      if (existing?.read_at && !message.read_at) return { ...message, read_at: existing.read_at };
-      return message;
-    }));
-  }, [fetchStudentMessages]);
-
   const fetchLogs = useCallback(async (): Promise<StudyLog[]> => {
     const viewer = materialViewerRef.current || readAppSession();
     if (!viewer?.id) return [];
@@ -5226,8 +5144,6 @@ export default function Page() {
         }
         return lData.length === 0 && prev.length > 0 ? prev : lData;
       });
-      const loadedMessages = await fetchStudentMessages();
-      if (loadedMessages) setMessages(loadedMessages);
       setConnectionError(null);
     } catch (err: any) {
       setConnectionError('通信エラーが発生しました');
@@ -5236,7 +5152,7 @@ export default function Page() {
     } finally {
       setLoading(false);
     }
-  }, [fetchUsers, fetchMaterials, fetchLogs, fetchStudentMessages, addNotification]);
+  }, [fetchUsers, fetchMaterials, fetchLogs, addNotification]);
 
   useEffect(() => {
     void fetchAllData({ silent: true });
@@ -5246,50 +5162,6 @@ export default function Page() {
     if (!currentUser?.id) return;
     void fetchAllData({ silent: true });
   }, [currentUser?.id, fetchAllData]);
-
-  useEffect(() => {
-    if (!currentUser || currentUser.role !== 'student') return;
-    let lastRefresh = 0;
-    const refreshOnReturn = () => {
-      const now = Date.now();
-      if (now - lastRefresh < 1000) return;
-      lastRefresh = now;
-      void refreshTeacherMessages();
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') refreshOnReturn();
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('focus', refreshOnReturn);
-    const timer = window.setInterval(() => { void refreshTeacherMessages(); }, 45000);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('focus', refreshOnReturn);
-      window.clearInterval(timer);
-    };
-  }, [currentUser, refreshTeacherMessages]);
-
-  useEffect(() => {
-    if (!currentUser || currentUser.role !== 'student' || !supabaseEnvConfigured()) return;
-    const studentId = currentUser.id.trim();
-    const applyChange = (row: unknown) => {
-      const message = messageFromStoredRow(row);
-      if (!message || message.user_id.trim().toLowerCase() !== studentId.toLowerCase()) return;
-      setMessages((prev) => {
-        const existing = prev.find((item) => item.id === message.id);
-        const next = existing?.sender_name && message.sender_name === '講師'
-          ? { ...message, sender_name: existing.sender_name }
-          : message;
-        return [next, ...prev.filter((item) => item.id !== message.id)];
-      });
-    };
-    const channel = supabase
-      .channel(`teacher-messages-${studentId}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'teacher_messages', filter: `student_id=eq.${studentId}` }, (payload) => applyChange(payload.new))
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'teacher_messages', filter: `student_id=eq.${studentId}` }, (payload) => applyChange(payload.new))
-      .subscribe();
-    return () => { void supabase.removeChannel(channel); };
-  }, [currentUser, supabase]);
 
   useEffect(() => {
     if (!currentUser?.id) return;
@@ -5740,15 +5612,7 @@ export default function Page() {
         if (passwords[editingStudentOriginalId] && !passwords[nextId]) passwords[nextId] = passwords[editingStudentOriginalId];
         delete passwords[editingStudentOriginalId];
         writeLocalJson(USER_PASSWORD_STORAGE_KEY, passwords);
-        const movedMessages = readLocalMessages().map((message) => (
-          message.user_id === editingStudentOriginalId ? { ...message, user_id: nextId } : message
-        ));
-        writeLocalMessages(movedMessages);
-        setMessages((prev) => prev.map((message) => (
-          message.user_id === editingStudentOriginalId ? { ...message, user_id: nextId } : message
-        )));
         await supabase.from('student_messages').update({ user_id: nextId }).eq('user_id', editingStudentOriginalId);
-        setSelectedStudentIds((prev) => prev.map((id) => (id === editingStudentOriginalId ? nextId : id)));
         setUsers((prev) => prev.filter((user) => user.id !== editingStudentOriginalId));
       }
       addNotification('success', `生徒「${studentEditForm.name}」の情報を更新いたしました。`);
@@ -5810,15 +5674,12 @@ export default function Page() {
     }
     setUsers((prev) => prev.filter((user) => !ids.includes(user.id)));
     setPendingDeleteSelectedIds((prev) => prev.filter((id) => !ids.includes(id)));
-    setSelectedStudentIds((prev) => prev.filter((id) => !ids.includes(id)));
     if (selectedStudentId && ids.includes(selectedStudentId)) setSelectedStudentId(null);
     const profiles = readLocalProfiles();
     ids.forEach((id) => {
       delete profiles[id];
     });
     writeLocalJson(STUDENT_PROFILE_STORAGE_KEY, profiles);
-    writeLocalMessages(readLocalMessages().filter((message) => !ids.includes(message.user_id)));
-    setMessages((prev) => prev.filter((message) => !ids.includes(message.user_id)));
     addNotification('success', `${targets.length}名の生徒データを完全に消去しました。`);
   }, [currentUser, pendingDeleteSelectedIds, selectedPendingDeleteStudents, selectedStudentId, supabase, addNotification]);
 
@@ -5843,90 +5704,6 @@ export default function Page() {
     setPendingDeleteSelectedIds((prev) => prev.filter((id) => !ids.includes(id)));
     addNotification('success', `${targets.length}名を通常の生徒一覧へ戻しました。`);
   }, [currentUser, pendingDeleteSelectedIds, selectedPendingDeleteStudents, supabase, addNotification]);
-
-  const handleSendStudentMessages = useCallback(async () => {
-    const text = messageDraft.trim();
-    if (!text) {
-      alert('送信するコメントを入力してください。');
-      return;
-    }
-    if (selectedStudentIds.length === 0) {
-      alert('送信先の生徒を選択してください。');
-      return;
-    }
-
-    const teacherId = String(currentUser?.id || '').trim();
-    try {
-      const rows = selectedStudentIds.map((studentId) => ({
-        student_id: studentId,
-        teacher_id: teacherId || null,
-        message_content: text,
-        is_read: false,
-      }));
-      const { data, error } = await supabase
-        .from('teacher_messages')
-        .insert(rows)
-        .select('id, student_id, teacher_id, message_content, is_read, created_at');
-      if (error) throw error;
-      const created = (data || []).flatMap((row: any) => {
-        const message = messageFromStoredRow(row);
-        return message ? [{ ...message, sender_name: currentUser?.name || '講師' }] : [];
-      });
-      setMessageDraft('');
-      setMessages((prev) => [...created, ...prev]);
-    } catch (error: any) {
-      console.error(error);
-      alert('送信失敗: ' + (error?.message || 'メッセージの送信に失敗しました'));
-    }
-  }, [currentUser, messageDraft, selectedStudentIds, supabase]);
-
-  const markMessageAsRead = useCallback(async (message: StudentMessage) => {
-    if (message.read_at) return;
-    const readAt = new Date().toISOString();
-    setMessages((prev) => prev.map((item) => (item.id === message.id ? { ...item, read_at: readAt } : item)));
-    const { error } = await supabase.from('teacher_messages').update({ is_read: true }).eq('id', message.id).eq('student_id', message.user_id);
-    if (error) {
-      console.error(error);
-      alert('通信エラー: ' + error.message);
-      const loadedMessages = await fetchStudentMessages();
-      if (loadedMessages) setMessages(loadedMessages);
-    }
-  }, [supabase, fetchStudentMessages]);
-
-  const markMyTeacherMessagesRead = useCallback(async () => {
-    if (!currentUser || currentUser.role !== 'student') return;
-    const studentId = currentUser.id.trim();
-    const readAt = new Date().toISOString();
-    setMessages((prev) => prev.map((item) => (
-      item.user_id.trim().toLowerCase() === studentId.toLowerCase() && !item.read_at
-        ? { ...item, read_at: readAt }
-        : item
-    )));
-    const { error } = await supabase.from('teacher_messages').update({ is_read: true }).eq('student_id', studentId).eq('is_read', false);
-    if (error) {
-      console.error(error);
-      alert('通信エラー: ' + error.message);
-      const loadedMessages = await fetchStudentMessages();
-      if (loadedMessages) setMessages(loadedMessages);
-    }
-  }, [currentUser, supabase, fetchStudentMessages]);
-
-  const hideTeacherMessage = useCallback(async (message: StudentMessage) => {
-    setMessages((prev) => prev.filter((item) => item.id !== message.id));
-    setActiveNotice((current) => (current?.id === message.id ? null : current));
-    const { error } = await supabase.from('teacher_messages').delete().eq('id', message.id).eq('student_id', message.user_id);
-    if (error) {
-      console.error(error);
-      alert('通信エラー: ' + error.message);
-      const loadedMessages = await fetchStudentMessages();
-      if (loadedMessages) setMessages(loadedMessages);
-    }
-  }, [supabase, fetchStudentMessages]);
-
-  const openNoticeDetail = useCallback((message: StudentMessage) => {
-    setActiveNotice({ ...message, read_at: message.read_at || new Date().toISOString() });
-    void markMessageAsRead(message);
-  }, [markMessageAsRead]);
 
   const rememberSignedIn = (signedIn: User) => {
     clearExplicitLogout();
@@ -6072,7 +5849,6 @@ export default function Page() {
       window.localStorage.removeItem(USER_ROLE_CACHE_KEY);
     setCurrentUser(null);
       setLogs([]);
-      setMessages([]);
       setWeekPlans({});
       setWeekCramMinutes({});
       setWeekPlansResolved(false);
@@ -6098,7 +5874,6 @@ export default function Page() {
     } finally {
       setCurrentUser(null);
       setLogs([]);
-      setMessages([]);
       setWeekPlans({});
       setWeekCramMinutes({});
       setWeekPlansResolved(false);
@@ -6567,19 +6342,6 @@ export default function Page() {
       })
     );
   }, [students, studentFieldFilters]);
-
-  const myMessages = useMemo(() => {
-    if (!currentUser || currentUser.role !== 'student') return [];
-    return messages
-      .filter((message) => message.user_id.trim().toLowerCase() === currentUser.id.trim().toLowerCase())
-      .map((message) => {
-        const teacher = users.find((user) => user.id === message.sender_id);
-        return teacher?.name ? { ...message, sender_name: teacher.name } : message;
-      })
-      .sort((a, b) => new Date(b.sent_at).getTime() - new Date(a.sent_at).getTime());
-  }, [messages, currentUser, users]);
-
-  const unreadNoticeCount = myMessages.filter((message) => !message.read_at).length;
 
   const selectedStudent = useMemo(() => {
     if (!selectedStudentId) return null;
@@ -8537,6 +8299,14 @@ function SkeletonLoader() {
     { id: 'video_archive', label: '授業動画', shortLabel: '動画', icon: '🎬' },
     { id: 'exams', label: '受験・入試', shortLabel: '入試', icon: '🏫' },
   ];
+  const studentHeaderTitles: Partial<Record<ActiveTab, string>> = {
+    schedule_planner: '今日の予定・記録',
+    dashboard: '学習ログ',
+    materials: 'マイ教材',
+    logs: '週スケジュール',
+    video_archive: '授業動画',
+    exams: '入試・受験予定',
+  };
 
   function renderAdminScreen(currentUser: User) {
   return (
@@ -9046,49 +8816,10 @@ function SkeletonLoader() {
                 </div>
                 </div>
 
-                <form className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 space-y-3 shadow-md" onSubmit={(e) => e.preventDefault()}>
-                    <div className="text-sm font-extrabold text-amber-950">📢 チェックした生徒へお知らせ・コメント送信</div>
-                    <textarea
-                      value={messageDraft}
-                      onChange={(e) => setMessageDraft(e.target.value)}
-                      rows={4}
-                      placeholder="生徒へ送るお知らせ・コメントを入力..."
-                      className="w-full bg-white border border-amber-300 p-3 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-400"
-                    />
-                    <div className="flex items-center justify-between gap-3">
-                      <p className="text-[11px] font-bold text-amber-800">選択中 {selectedStudentIds.length} 名。送信日時は自動で記録されます。</p>
-                      <button
-                        type="button"
-                        disabled={false}
-                        onClick={handleSendStudentMessages}
-                        className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-white rounded-xl text-xs font-extrabold shadow-md cursor-pointer"
-                      >
-                        選択中の生徒へ送信
-                      </button>
-                    </div>
-                  </form>
-
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs font-medium">
                     <thead>
                       <tr className="bg-emerald-50 text-emerald-900 border-b border-emerald-100">
-                        <th className="p-2 align-bottom whitespace-nowrap">
-                          <div className="font-black mb-1">選択</div>
-                          <input
-                            type="checkbox"
-                            aria-label="表示中の生徒をすべて選択"
-                            checked={visibleStudents.length > 0 && visibleStudents.every((student) => selectedStudentIds.includes(student.id))}
-                            onChange={(e) => {
-                              const visibleIds = visibleStudents.map((student) => student.id);
-                              if (e.target.checked) {
-                                setSelectedStudentIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
-                              } else {
-                                setSelectedStudentIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
-                              }
-                            }}
-                            className="w-4 h-4 accent-emerald-600 cursor-pointer"
-                          />
-                        </th>
                         <th className="p-2 align-bottom font-black whitespace-nowrap">操作</th>
                         {STUDENT_LIST_COLUMNS.map((column) => {
                           const options = Array.from(new Set(students.map((student) => String(student[column.key] || '')).filter(Boolean))).sort();
@@ -9116,19 +8847,6 @@ function SkeletonLoader() {
                     <tbody className="divide-y divide-slate-100">
                       {visibleStudents.map((student) => (
                         <tr key={student.id} className="hover:bg-emerald-50/40">
-                          <td className="p-2">
-                            <input
-                              type="checkbox"
-                              aria-label={`${student.name}を選択`}
-                              checked={selectedStudentIds.includes(student.id)}
-                              onChange={(e) => {
-                                setSelectedStudentIds((prev) => (
-                                  e.target.checked ? [...prev, student.id] : prev.filter((id) => id !== student.id)
-                                ));
-                              }}
-                              className="w-4 h-4 accent-emerald-600 cursor-pointer"
-                            />
-                          </td>
                           <td className="p-2">
                             <div className="flex flex-wrap items-center gap-2">
                               {canEditStudentProfile(currentUser, student) ? (
@@ -10009,27 +9727,6 @@ function SkeletonLoader() {
         </div>
       )}
 
-      
-
-      {activeNotice && (
-        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-4 z-[60]">
-          <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="p-5 bg-slate-950 text-white flex justify-between items-center">
-              <h4 className="font-extrabold text-sm">お知らせ閲覧</h4>
-              <button type="button" onClick={() => setActiveNotice(null)} className="text-slate-400 hover:text-white font-bold text-lg cursor-pointer">✕</button>
-            </div>
-            <div className="p-6 space-y-3 text-xs">
-              <p className="font-bold text-slate-500">送信日時: {formatSentAt(activeNotice.sent_at)}</p>
-              <p className="font-bold text-slate-500">送信者: {activeNotice.sender_name}</p>
-              <p className="whitespace-pre-wrap text-sm font-bold text-slate-900 leading-relaxed">{activeNotice.body}</p>
-              <div className="text-right">
-                <button type="button" onClick={() => setActiveNotice(null)} className="px-4 py-2 bg-slate-200 text-slate-700 rounded-xl font-bold cursor-pointer">閉じる</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* サクサク学習記録モーダル (👑ミッション完了選択可能) */}
       {isLogModalOpen && (
         <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-4 z-50">
@@ -10467,8 +10164,8 @@ function SkeletonLoader() {
         
           <header className={activeTab === 'schedule_planner' ? 'shrink-0 space-y-1' : 'mb-4 space-y-3'}>
             <div className={`flex items-center gap-2 ${activeTab === 'schedule_planner' ? 'px-0.5' : 'px-1'}`}>
-              <img src="/logo.png" alt="Y Log" className={`object-contain ${activeTab === 'schedule_planner' ? 'w-7 h-7' : 'w-11 h-11'}`} />
-              <p className={`font-black tracking-tight text-slate-900 ${activeTab === 'schedule_planner' ? 'text-sm leading-none' : 'text-xl leading-none'}`}>Y Log</p>
+              <img src="/logo.png" alt="Y Log" className={`object-contain shrink-0 ${activeTab === 'schedule_planner' ? 'w-7 h-7' : 'w-11 h-11'}`} />
+              <p className={`min-w-0 truncate whitespace-nowrap font-black tracking-tight text-slate-900 ${activeTab === 'schedule_planner' ? 'text-sm leading-none' : 'text-base leading-none'}`}>{studentHeaderTitles[activeTab] || 'Y Log'}</p>
               <button
                 type="button"
                 onClick={() => { void handleStudentLogout(); }}
@@ -10476,62 +10173,6 @@ function SkeletonLoader() {
               >
                 ログアウト
               </button>
-            </div>
-            <section className={`bg-white rounded-2xl border border-amber-200 shadow-sm overflow-hidden ${activeTab === 'video_archive' || activeTab === 'exams' || activeTab === 'line_contacts' ? 'hidden' : ''}`}>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsNoticeListOpen(true);
-                  void markMyTeacherMessagesRead();
-                }}
-                className="w-full text-left px-3 py-2 flex items-center gap-2 cursor-pointer"
-              >
-                <span className="relative text-base leading-none">
-                  🔔
-                  {unreadNoticeCount > 0 && (
-                    <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-red-600 ring-2 ring-white" />
-                  )}
-                </span>
-                <span className="flex-1">
-                  <span className="block text-sm font-black text-amber-950">教師からのメッセージ・新着コメント</span>
-                  <span className="block text-[11px] font-bold text-amber-800 mt-0.5">
-                    {unreadNoticeCount > 0 ? `未読 ${unreadNoticeCount}件` : '未読のお知らせはありません'}
-                  </span>
-                </span>
-                {unreadNoticeCount > 0 && (
-                  <span className="min-w-6 h-6 px-1.5 rounded-full bg-red-600 text-white text-xs font-black flex items-center justify-center">
-                    {unreadNoticeCount}
-                  </span>
-                )}
-              </button>
-              {noticesExpanded && activeTab !== 'schedule_planner' && (
-                <div className="border-t border-amber-100 p-3 space-y-2">
-                  {myMessages.length === 0 ? (
-                    <p className="text-xs font-bold text-slate-500 text-center py-4">お知らせはまだありません。</p>
-                  ) : myMessages.map((message) => (
-                    <button
-                      key={message.id}
-                      type="button"
-                      onClick={() => openNoticeDetail(message)}
-                      className={`w-full text-left p-3 rounded-2xl border cursor-pointer ${message.read_at ? 'bg-slate-50 border-slate-200' : 'bg-amber-50 border-amber-300'}`}
-                    >
-                      <div className="flex justify-between text-[10px] font-bold text-slate-500">
-                        <span>{formatSentAt(message.sent_at)}</span>
-                        <span className={message.read_at ? '' : 'text-red-600'}>{message.read_at ? '既読' : '未読'}</span>
-                      </div>
-                      <p className="mt-1 text-sm font-extrabold text-slate-900 whitespace-pre-wrap">{message.body}</p>
-                      <p className="mt-1 text-[10px] text-slate-500">{message.sender_name}</p>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </section>
-            <div className={`bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm flex items-center gap-3 ${activeTab === 'schedule_planner' || activeTab === 'video_archive' || activeTab === 'exams' ? 'hidden' : ''}`}>
-              <img src="/logo.png" alt="Y Log" className="w-10 h-10 object-contain" />
-              <div className="min-w-0 flex-1">
-                <div className="font-black text-slate-900 truncate">{currentUser.name}</div>
-                <div className="text-[11px] font-bold text-slate-400">連続 {studyStreakDays} 日</div>
-              </div>
             </div>
             <nav className="hidden md:grid grid-cols-6 gap-2">
               {studentNav.map((item) => (
@@ -10572,17 +10213,20 @@ function SkeletonLoader() {
 
             {activeTab === 'dashboard' && (
               <div className="space-y-4">
-                <div className="grid grid-cols-3 gap-1 rounded-2xl bg-slate-200/80 p-1">
-                  {LOG_SUMMARY_PERIODS.map((period) => (
-                    <button
-                      key={period.id}
-                      type="button"
-                      onClick={() => setLogSummaryPeriod(period.id)}
-                      className={`py-2 rounded-xl text-[11px] font-black cursor-pointer ${logSummaryPeriod === period.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}
-                    >
-                      {period.label}
-                    </button>
-                  ))}
+                <div className="flex items-center gap-2">
+                  <div className="grid min-w-0 flex-1 grid-cols-3 gap-1 rounded-2xl bg-slate-200/80 p-1">
+                    {LOG_SUMMARY_PERIODS.map((period) => (
+                      <button
+                        key={period.id}
+                        type="button"
+                        onClick={() => setLogSummaryPeriod(period.id)}
+                        className={`py-2 rounded-xl text-[11px] font-black cursor-pointer ${logSummaryPeriod === period.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}
+                      >
+                        {period.label}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="shrink-0 rounded-full border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-400">連続 {studyStreakDays} 日</span>
                 </div>
                 <PreviousWeekRankBadge rank={previousWeekRank.rank} totalMinutes={previousWeekRank.totalMinutes} />
                 <section className="bg-white rounded-3xl border border-slate-200 shadow-sm p-4">
@@ -11038,7 +10682,6 @@ function SkeletonLoader() {
             {/* TAB 5. 教材マスタ (各教科テーマカラー対応) */}
             {activeTab === 'materials' && (
               <div className="space-y-4">
-                <h3 className="text-base font-black text-slate-900">📚 マイ教材</h3>
                 <section className="bg-white rounded-3xl border border-slate-200 shadow-sm p-4 space-y-3">
                   <form onSubmit={handleManualMyMaterial} className="space-y-2">
                     <p className="text-xs font-black text-slate-700">リストに載っていない教材の追加</p>
@@ -11129,71 +10772,6 @@ function SkeletonLoader() {
       
 
       
-
-      
-
-      {isNoticeListOpen && currentUser.role === 'student' && (
-        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-4 z-50">
-          <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="p-5 bg-amber-600 text-white flex justify-between items-center">
-              <h4 className="font-extrabold text-sm">🔔 お知らせ一覧</h4>
-              <button type="button" onClick={() => setIsNoticeListOpen(false)} className="text-amber-100 hover:text-white font-bold text-lg cursor-pointer">✕</button>
-            </div>
-            <div className="p-4 space-y-2 overflow-y-auto">
-              {myMessages.length === 0 ? (
-                <p className="text-xs text-slate-500 font-bold p-4 text-center">お知らせはまだありません。</p>
-              ) : myMessages.map((message) => (
-                <article
-                  key={message.id}
-                  className={`p-4 rounded-2xl border ${message.read_at ? 'bg-slate-50 border-slate-200' : 'bg-amber-50 border-amber-200'}`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => openNoticeDetail(message)}
-                    className="w-full text-left cursor-pointer"
-                  >
-                    <div className="flex justify-between gap-3 text-[10px] font-bold text-slate-500">
-                      <span>{formatSentAt(message.sent_at)}</span>
-                      <span>{message.read_at ? '既読' : '未読'}</span>
-                    </div>
-                    <p className="mt-1 text-xs font-extrabold text-slate-900 line-clamp-2">{message.body}</p>
-                    <p className="mt-1 text-[10px] text-slate-500">送信者: {message.sender_name}</p>
-                  </button>
-                  <div className="mt-2 text-right">
-                    <button
-                      type="button"
-                      onClick={() => { void hideTeacherMessage(message); }}
-                      className="text-[11px] font-black text-slate-500 underline cursor-pointer"
-                    >
-                      もう表示しない
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {activeNotice && (
-        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-4 z-[60]">
-          <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="p-5 bg-slate-950 text-white flex justify-between items-center">
-              <h4 className="font-extrabold text-sm">お知らせ閲覧</h4>
-              <button type="button" onClick={() => setActiveNotice(null)} className="text-slate-400 hover:text-white font-bold text-lg cursor-pointer">✕</button>
-            </div>
-            <div className="p-6 space-y-3 text-xs">
-              <p className="font-bold text-slate-500">送信日時: {formatSentAt(activeNotice.sent_at)}</p>
-              <p className="font-bold text-slate-500">送信者: {activeNotice.sender_name}</p>
-              <p className="whitespace-pre-wrap text-sm font-bold text-slate-900 leading-relaxed">{activeNotice.body}</p>
-              <div className="flex justify-end gap-3">
-                <button type="button" onClick={() => { void hideTeacherMessage(activeNotice); }} className="px-4 py-2 bg-white border border-slate-200 text-slate-600 rounded-xl font-bold cursor-pointer">もう表示しない</button>
-                <button type="button" onClick={() => setActiveNotice(null)} className="px-4 py-2 bg-slate-200 text-slate-700 rounded-xl font-bold cursor-pointer">閉じる</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* サクサク学習記録モーダル (👑ミッション完了選択可能) */}
       
