@@ -14,6 +14,7 @@ import {
   schemaMissing,
   unavailable,
 } from '@/lib/lineContacts';
+import { ensureGuardianAccount } from '@/lib/guardianAuth';
 
 export const runtime = 'nodejs';
 
@@ -125,10 +126,17 @@ export async function POST(request: Request) {
     }
   }
 
+  let guardianCode = '';
+  if (relationType === 'guardian') {
+    const ensured = await ensureGuardianAccount(ready.admin, contact.id, studentId);
+    if (!('error' in ensured)) guardianCode = ensured.account.guardian_code;
+  }
+
   const students = await listLinkedStudents(ready.admin, verified.lineUserId);
   if ('error' in students) return NextResponse.json({ error: students.error }, { status: 500 });
   return NextResponse.json({
     students: students.students,
+    guardian_code: guardianCode || undefined,
     pushSent,
     pushError,
     displayNameFetched,

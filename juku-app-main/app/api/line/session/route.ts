@@ -41,6 +41,11 @@ export async function POST(request: Request) {
   }
   const selected = linked.students.find((student) => student.student_id.toLowerCase() === requestedId.toLowerCase());
   if (!selected) return NextResponse.json({ error: 'この生徒とは連携されていません。' }, { status: 403 });
+  if (selected.relation_type === 'guardian') {
+    return NextResponse.json({
+      error: '保護者アカウントでは生徒画面を開けません。ホーム画面用アプリからログインしてください。',
+    }, { status: 403 });
+  }
 
   const enrolled = await ready.admin
     .from('students')

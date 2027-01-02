@@ -5250,6 +5250,20 @@ export default function Page() {
   }, [supabase, fetchUsers]);
 
   useEffect(() => {
+    if (!sessionChecked || currentUser) return;
+    if (typeof window === 'undefined' || window.location.pathname !== '/') return;
+    let cancelled = false;
+    void fetch('/api/guardian/me', { credentials: 'include' })
+      .then((response) => {
+        if (!cancelled && response.ok) window.location.replace('/guardian');
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionChecked, currentUser]);
+
+  useEffect(() => {
     if (currentUser?.role === 'admin') return;
     if (newUserForm.role === 'admin' || newUserForm.role === 'teacher') {
       setNewUserForm((prev) => (prev.role === 'student' ? prev : { ...prev, role: 'student' }));
@@ -8268,6 +8282,10 @@ function SkeletonLoader() {
               <p className="text-[11px] font-bold text-slate-400 text-center">ユーザー一覧を確認しています。確認後にログインできます。</p>
             )}
           </form>
+
+          <a href="/guardian/login" className="block w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 text-center text-xs font-black text-slate-700">
+            保護者の方はこちら（6桁コードでログイン）
+          </a>
 
           <div className="pt-4 border-t border-slate-100 text-[11px] text-slate-400 text-center leading-relaxed">
             独自IDをお忘れの場合は管理者の講師までお尋ねください。

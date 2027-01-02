@@ -43,6 +43,11 @@ export default function LineLinkPage() {
   const [friendFlag, setFriendFlag] = useState<boolean | null>(null);
   const [liffInClient, setLiffInClient] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [guardianCode, setGuardianCode] = useState('');
+  const [loginCode, setLoginCode] = useState('');
+  const [loginExpiresAt, setLoginExpiresAt] = useState('');
+  const [copied, setCopied] = useState('');
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const refreshFriendship = async (liff: LiffApi) => {
     try {
@@ -100,6 +105,7 @@ export default function LineLinkPage() {
         const response = await fetch('/api/line/me', { headers: { Authorization: `Bearer ${token}` } });
         const payload = await response.json().catch(() => ({}));
         if (response.ok && Array.isArray(payload.students)) setStudents(payload.students);
+        if (response.ok && typeof payload.guardian_code === 'string') setGuardianCode(payload.guardian_code);
         setReady(true);
       }).catch(() => {
         setError('LINEの画面を開けませんでした。');
@@ -133,6 +139,7 @@ export default function LineLinkPage() {
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(typeof payload.error === 'string' ? payload.error : '連携できませんでした。');
       setStudents(Array.isArray(payload.students) ? payload.students : []);
+      if (typeof payload.guardian_code === 'string') setGuardianCode(payload.guardian_code);
       setPassword('');
       setAdding(false);
       if (payload.pushSent === false) {
@@ -146,7 +153,51 @@ export default function LineLinkPage() {
     }
   };
 
+  const copyText = async (value: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(label);
+    } catch {
+      setError('コピーできませんでした。');
+    }
+  };
+
+  const issueLoginCode = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const response = await fetch('/api/line/guardian/login-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(typeof payload.error === 'string' ? payload.error : 'ログインコードを発行できませんでした。');
+      if (typeof payload.guardian_code === 'string') setGuardianCode(payload.guardian_code);
+      setLoginCode(typeof payload.code === 'string' ? payload.code : '');
+      setLoginExpiresAt(typeof payload.expires_at === 'string' ? payload.expires_at : '');
+    } catch (issueError) {
+      setError(issueError instanceof Error ? issueError.message : 'ログインコードを発行できませんでした。');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openGuardianLogin = () => {
+    const url = `${window.location.origin}/guardian/login`;
+    const liff = (window as LiffWindow).liff;
+    if (liff) {
+      liff.openWindow({ url, external: true });
+      return;
+    }
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
   const openCalendar = async (student: LinkedStudent) => {
+    if (student.relation_type === 'guardian') {
+      setError('保護者アカウントでは生徒画面を開けません。ホーム画面用アプリからログインしてください。');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -188,6 +239,16 @@ export default function LineLinkPage() {
   };
 
   const showForm = friendFlag === true && (students.length === 0 || adding);
+  const studentLinks = students.filter((student) => student.relation_type !== 'guardian');
+  const guardianLinks = students.filter((student) => student.relation_type === 'guardian');
+  const guardianLoginUrl = typeof window !== 'undefined' ? `${window.location.origin}/guardian/login` : '/guardian/login';
+  const remainSec = loginExpiresAt ? Math.max(0, Math.floor((Date.parse(loginExpiresAt) - nowMs) / 1000)) : 0;
+
+  useEffect(() => {
+    if (!loginExpiresAt) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [loginExpiresAt]);
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-800">
@@ -287,10 +348,10 @@ export default function LineLinkPage() {
           </form>
         )}
 
-        {ready && students.length > 1 && !adding && (
+        {ready && studentLinks.length > 1 && !adding && (
           <section className="space-y-2">
             <p className="text-sm font-black">お子さま選択</p>
-            {students.map((student) => (
+            {studentLinks.map((student) => (
               <button
                 key={student.student_id}
                 type="button"
@@ -307,20 +368,61 @@ export default function LineLinkPage() {
           </section>
         )}
 
-        {ready && students.length === 1 && !adding && (
+        {ready && studentLinks.length === 1 && !adding && (
           <section className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4">
-            <p className="text-base font-black">{students[0].name}</p>
+            <p className="text-base font-black">{studentLinks[0].name}</p>
             <p className="text-xs font-bold text-slate-500">
-              {[students[0].grade, students[0].branch_id].filter(Boolean).join(' / ') || '学年・校舎未設定'}
+              {[studentLinks[0].grade, studentLinks[0].branch_id].filter(Boolean).join(' / ') || '学年・校舎未設定'}
             </p>
             <button
               type="button"
               disabled={busy}
-              onClick={() => { void openCalendar(students[0]); }}
+              onClick={() => { void openCalendar(studentLinks[0]); }}
               className="w-full rounded-2xl bg-slate-900 py-3 text-sm font-black text-white"
             >
               受験カレンダーを開く
             </button>
+          </section>
+        )}
+
+        {ready && guardianLinks.length > 0 && !adding && (
+          <section className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4">
+            <p className="text-sm font-black">保護者アカウント</p>
+            <p className="text-xs font-bold text-slate-500">学習記録は表示しません。ホーム画面アプリからログインしてください。</p>
+            <div className="rounded-2xl bg-slate-50 p-3">
+              <p className="text-[11px] font-black text-slate-500">保護者ID</p>
+              <div className="mt-1 flex items-center justify-between gap-2">
+                <p className="font-mono text-sm font-black">{guardianCode || '発行準備中'}</p>
+                {guardianCode && (
+                  <button type="button" onClick={() => { void copyText(guardianCode, '保護者ID'); }} className="rounded-xl border border-slate-200 px-2 py-1 text-[11px] font-black">コピー</button>
+                )}
+              </div>
+            </div>
+            <button type="button" disabled={busy || !idToken} onClick={() => { void issueLoginCode(); }} className="w-full rounded-2xl bg-emerald-600 py-3 text-sm font-black text-white disabled:opacity-60">
+              6桁ログインコードを発行（10分有効・1回限り）
+            </button>
+            {loginCode && (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3">
+                <p className="text-[11px] font-black text-emerald-800">ログインコード</p>
+                <div className="mt-1 flex items-center justify-between gap-2">
+                  <p className="font-mono text-2xl font-black tracking-[0.3em] text-emerald-900">{loginCode}</p>
+                  <button type="button" onClick={() => { void copyText(loginCode, 'コード'); }} className="rounded-xl border border-emerald-200 px-2 py-1 text-[11px] font-black">コピー</button>
+                </div>
+                <p className="mt-1 text-[11px] font-bold text-emerald-800">残り約 {Math.ceil(remainSec / 60)} 分 / 期限 {loginExpiresAt ? new Date(loginExpiresAt).toLocaleTimeString('ja-JP') : ''}</p>
+              </div>
+            )}
+            {copied && <p className="text-[11px] font-bold text-slate-500">{copied}をコピーしました。</p>}
+            <div className="space-y-2 rounded-2xl border border-amber-200 bg-amber-50 p-3">
+              <p className="text-xs font-black text-amber-900">ホーム画面に Y-Log を追加</p>
+              <p className="text-[11px] font-bold text-amber-800">LINE内ブラウザでは通知が使えません。iPhoneは Safari の共有から「ホーム画面に追加」、Androidはメニューから「ホーム画面に追加」してください。</p>
+              <button type="button" onClick={openGuardianLogin} className="w-full rounded-2xl bg-slate-900 py-3 text-sm font-black text-white">外部ブラウザで開く</button>
+              <button type="button" onClick={() => { void copyText(guardianLoginUrl, 'URL'); }} className="w-full rounded-2xl border border-amber-300 bg-white py-2 text-xs font-black text-amber-900">ログインURLをコピー</button>
+            </div>
+            <div className="space-y-1">
+              {guardianLinks.map((student) => (
+                <p key={student.student_id} className="text-xs font-bold text-slate-600">{student.name} / {[student.grade, student.branch_id].filter(Boolean).join(' / ')}</p>
+              ))}
+            </div>
           </section>
         )}
 
