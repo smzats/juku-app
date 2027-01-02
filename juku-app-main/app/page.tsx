@@ -14,6 +14,7 @@ import ExamUniversitySearch from '@/components/ExamUniversitySearch';
 import ExamStudentHub from '@/components/ExamStudentHub';
 import ExamInterviewBoard from '@/components/ExamInterviewBoard';
 import LineContactAdmin from '@/components/LineContactAdmin';
+import AttendancePointAdmin from '@/components/AttendancePointAdmin';
 import { queryOpensExamHub } from '@/lib/examClient';
 import { SCHEDULE_CATEGORY_MAP, scheduleCategoryFromInput, scheduleCategorySetting, type ScheduleCategoryId } from '@/constants/schedule';
 import { SUBJECT_CODES, SUBJECT_CONFIG, SUBJECT_MAP, isSubjectCode, subjectCodeFromInput, subjectLabel, subjectSetting, type SubjectCode } from '@/constants/subjects';
@@ -1237,7 +1238,8 @@ export type ActiveTab =
   | 'video_archive'
   | 'exams'
   | 'exam_interview'
-  | 'line_contacts';
+  | 'line_contacts'
+  | 'attendance_points';
 
 export interface CsvRowError {
   rowNumber: number;
@@ -8390,6 +8392,7 @@ function SkeletonLoader() {
               { id: 'exams', label: '大学別入試データ', icon: '🏫' },
               { id: 'exam_interview', label: '三者面談ボード', icon: '📝' },
               { id: 'line_contacts', label: 'LINE連絡', icon: '💬' },
+              { id: 'attendance_points', label: '出退・ポイント', icon: '🎫' },
               { id: 'progress', label: '教室別・生徒学習進捗', icon: '🏫' },
               { id: 'logs', label: '生徒別 学習ログ詳細', icon: '📊' },
             ].map((item) => (
@@ -8487,6 +8490,7 @@ function SkeletonLoader() {
               {activeTab === 'exams' && '大学別入試データ'}
               {activeTab === 'exam_interview' && '三者面談ボード（受験プラン）'}
               {activeTab === 'line_contacts' && 'LINE連絡'}
+              {activeTab === 'attendance_points' && '出退・ポイント'}
               {activeTab === 'progress' && '教室別・生徒学習進捗'}
               {activeTab === 'logs' && '生徒別 学習ログ詳細'}
             </h2>
@@ -9108,6 +9112,13 @@ function SkeletonLoader() {
 
             {activeTab === 'line_contacts' && (
               <LineContactAdmin onOpenInterview={() => setActiveTab('exam_interview')} />
+            )}
+
+            {activeTab === 'attendance_points' && (
+              <AttendancePointAdmin
+                role={currentUser.role === 'admin' ? 'admin' : 'teacher'}
+                campus={currentUser.classroom || ''}
+              />
             )}
 
             {/* TAB 5. 教材マスタ (各教科テーマカラー対応) */}
@@ -10184,10 +10195,16 @@ function SkeletonLoader() {
             <div className="flex items-center gap-2 px-1">
               <img src="/logo.png" alt="Y Log" className="object-contain shrink-0 w-11 h-11" />
               <p className="min-w-0 truncate whitespace-nowrap font-black tracking-tight text-slate-900 text-base leading-none">{studentHeaderTitles[activeTab] || 'Y Log'}</p>
+              <a
+                href="/student/attendance"
+                className="ml-auto shrink-0 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-[11px] font-black text-slate-600"
+              >
+                QR・ポイント
+              </a>
               <button
                 type="button"
                 onClick={() => { void handleStudentLogout(); }}
-                className="ml-auto shrink-0 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-[11px] font-black text-slate-600 cursor-pointer"
+                className="shrink-0 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-[11px] font-black text-slate-600 cursor-pointer"
               >
                 ログアウト
               </button>

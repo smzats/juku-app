@@ -1,0 +1,340 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { supabase } from '@/lib/supabase';
+
+type StaffRole = 'admin' | 'teacher';
+
+async function staffFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const session = await supabase.auth.getSession();
+  const token = session.data.session?.access_token || '';
+  if (!token) throw new Error('ログインし直してください。');
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  if (init?.body && !(init.body instanceof FormData)) headers['Content-Type'] = 'application/json';
+  const response = await fetch(path, { ...init, headers: { ...headers, ...(init?.headers || {}) } });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof payload.error === 'string' ? payload.error : '出退・ポイントを取得できませんでした。');
+  return payload as T;
+}
+
+async function staffDownload(path: string): Promise<Blob> {
+  const session = await supabase.auth.getSession();
+  const token = session.data.session?.access_token || '';
+  if (!token) throw new Error('ログインし直してください。');
+  const response = await fetch(path, { headers: { Authorization: `Bearer ${token}` } });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(typeof payload.error === 'string' ? payload.error : 'CSVを書き出せませんでした。');
+  }
+  return response.blob();
+}
+
+function formatSeen(value: string | null): string {
+  if (!value) return '未通信';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '未通信';
+  return date.toLocaleString('ja-JP');
+}
+
+export default function AttendancePointAdmin({ role, campus }: { role: StaffRole; campus: string }) {
+  const [tab, setTab] = useState<'logs' | 'points' | 'csv' | 'kiosk'>('logs');
+  const [branchId, setBranchId] = useState(role === 'teacher' ? campus : 'ALL');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const [date, setDate] = useState('');
+  const [logQuery, setLogQuery] = useState('');
+  const [logs, setLogs] = useState<Array<{ id: string; student_id: string; student_name: string; event_type: string; scanned_at: string; source: string }>>([]);
+  const [manualId, setManualId] = useState('');
+
+  const [roster, setRoster] = useState<Array<{ id: string; name: string; grade: string; branch_id: string; balance: number }>>([]);
+  const [rosterQuery, setRosterQuery] = useState('');
+  const [selectedStudentId, setSelectedStudentId] = useState('');
+  const [history, setHistory] = useState<Array<{ id: string; delta: number; title: string; created_at: string }>>([]);
+  const [delta, setDelta] = useState('');
+  const [category, setCategory] = useState('adjustment');
+  const [title, setTitle] = useState('');
+  const [note, setNote] = useState('');
+
+  const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<{ insert_count: number; skip_count: number; error_count: number; total_delta: number; rows: Array<{ rowNumber: number; studentId: string; action: string; error?: string; delta: number }> } | null>(null);
+  const [batches, setBatches] = useState<Array<{ id: string; filename: string; row_count: number; total_delta: number; created_at: string }>>([]);
+
+  const [devices, setDevices] = useState<Array<{ id: string; branch_id: string; device_name: string; is_active: boolean; last_seen_at: string | null }>>([]);
+  const [deviceName, setDeviceName] = useState('受付1号機');
+  const [issuedToken, setIssuedToken] = useState('');
+
+  const campusQuery = `branch_id=${encodeURIComponent(branchId)}`;
+
+  const loadLogs = async () => {
+    const payload = await staffFetch<{ date: string; logs: typeof logs }>(`/api/admin/attendance/logs?${campusQuery}&date=${encodeURIComponent(date)}&q=${encodeURIComponent(logQuery)}`);
+    setDate(payload.date);
+    setLogs(payload.logs || []);
+  };
+
+  const loadRoster = async (studentId = selectedStudentId) => {
+    const payload = await staffFetch<{ roster: typeof roster; history: typeof history }>(`/api/admin/points/roster?${campusQuery}&q=${encodeURIComponent(rosterQuery)}${studentId ? `&student_id=${encodeURIComponent(studentId)}` : ''}`);
+    setRoster(payload.roster || []);
+    setHistory(payload.history || []);
+  };
+
+  const loadDevices = async () => {
+    const payload = await staffFetch<{ devices: typeof devices }>(`/api/admin/kiosk-devices?${campusQuery}`);
+    setDevices(payload.devices || []);
+  };
+
+  const loadBatches = async () => {
+    const payload = await staffFetch<{ batches: typeof batches }>('/api/admin/points/import-csv');
+    setBatches(payload.batches || []);
+  };
+
+  useEffect(() => {
+    setError('');
+    const run = async () => {
+      try {
+        if (tab === 'logs') await loadLogs();
+        if (tab === 'points') await loadRoster();
+        if (tab === 'csv') await loadBatches();
+        if (tab === 'kiosk') await loadDevices();
+      } catch (loadError) {
+        setError(loadError instanceof Error ? loadError.message : '読み込みに失敗しました。');
+      }
+    };
+    void run();
+  }, [tab, branchId]);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        {(['logs', 'points', 'csv', 'kiosk'] as const).map((item) => (
+          <button key={item} type="button" onClick={() => setTab(item)} className={tab === item ? 'rounded-2xl bg-sky-600 px-3 py-2 text-xs font-black text-white' : 'rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-black'}>
+            {item === 'logs' ? '出退ログ' : item === 'points' ? 'ポイント個別入力' : item === 'csv' ? 'ポイントCSV一括' : '受付端末管理'}
+          </button>
+        ))}
+        {role === 'admin' && (
+          <select value={branchId} onChange={(event) => setBranchId(event.target.value)} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-black">
+            <option value="ALL">全校舎</option>
+            <option value="本川越校">本川越校</option>
+            <option value="所沢校">所沢校</option>
+            <option value="ＥＸ校">ＥＸ校</option>
+          </select>
+        )}
+      </div>
+      {error && <p className="rounded-2xl border border-red-200 bg-red-50 p-3 text-xs font-bold text-red-700">{error}</p>}
+      {notice && <p className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-bold text-emerald-700">{notice}</p>}
+
+      {tab === 'logs' && (
+        <section className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4">
+          <div className="flex flex-wrap gap-2">
+            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
+            <input value={logQuery} onChange={(event) => setLogQuery(event.target.value)} placeholder="生徒検索" className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
+            <button type="button" onClick={() => { void loadLogs().catch((loadError) => setError(loadError.message)); }} className="rounded-2xl bg-slate-900 px-3 py-2 text-xs font-black text-white">絞り込み</button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <input value={manualId} onChange={(event) => setManualId(event.target.value)} placeholder="代理打刻する独自ID" className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
+            <button
+              type="button"
+              onClick={() => {
+                void staffFetch('/api/admin/attendance/manual', { method: 'POST', body: JSON.stringify({ studentId: manualId }) })
+                  .then(() => { setNotice('代理打刻しました。'); return loadLogs(); })
+                  .catch((manualError) => setError(manualError.message));
+              }}
+              className="rounded-2xl bg-emerald-600 px-3 py-2 text-xs font-black text-white"
+            >
+              手動代理打刻
+            </button>
+          </div>
+          <div className="space-y-2">
+            {logs.length === 0 && <p className="py-4 text-center text-xs font-bold text-slate-500">この日の出退記録はありません</p>}
+            {logs.map((item) => (
+              <div key={item.id} className="flex items-center justify-between rounded-2xl bg-slate-50 px-3 py-2 text-xs font-bold">
+                <span>{item.student_name} / {item.student_id} / {item.event_type === 'out' ? '退室' : '入室'} / {item.source === 'manual' ? '手動' : 'QR'}</span>
+                <span>{item.scanned_at ? new Date(item.scanned_at).toLocaleTimeString('ja-JP') : ''}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {tab === 'points' && (
+        <section className="grid gap-4 lg:grid-cols-2">
+          <div className="space-y-2 rounded-3xl border border-slate-200 bg-white p-4">
+            <div className="flex gap-2">
+              <input value={rosterQuery} onChange={(event) => setRosterQuery(event.target.value)} placeholder="生徒検索" className="flex-1 rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
+              <button type="button" onClick={() => { void loadRoster().catch((loadError) => setError(loadError.message)); }} className="rounded-2xl bg-slate-900 px-3 py-2 text-xs font-black text-white">検索</button>
+            </div>
+            {roster.map((student) => (
+              <button
+                key={student.id}
+                type="button"
+                onClick={() => { setSelectedStudentId(student.id); void loadRoster(student.id).catch((loadError) => setError(loadError.message)); }}
+                className={selectedStudentId === student.id ? 'w-full rounded-2xl bg-sky-50 p-3 text-left text-xs font-black' : 'w-full rounded-2xl bg-slate-50 p-3 text-left text-xs font-black'}
+              >
+                {student.name} / {student.id} / {student.balance}pt
+              </button>
+            ))}
+          </div>
+          <div className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4">
+            <p className="text-sm font-black">加減算</p>
+            <input value={delta} onChange={(event) => setDelta(event.target.value)} placeholder="ポイント増減（負数可）" className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
+            <select value={category} onChange={(event) => setCategory(event.target.value)} className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold">
+              <option value="course">講習参加</option>
+              <option value="referral">友人紹介</option>
+              <option value="bonus">特典</option>
+              <option value="adjustment">手動補正</option>
+            </select>
+            <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="タイトル" className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
+            <input value={note} onChange={(event) => setNote(event.target.value)} placeholder="メモ" className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
+            <button
+              type="button"
+              onClick={() => {
+                void staffFetch('/api/admin/points/adjust', {
+                  method: 'POST',
+                  body: JSON.stringify({ studentId: selectedStudentId, delta, category, title, note }),
+                }).then(() => { setNotice('ポイントを登録しました。'); return loadRoster(selectedStudentId); })
+                  .catch((adjustError) => setError(adjustError.message));
+              }}
+              className="w-full rounded-2xl bg-emerald-600 py-2 text-xs font-black text-white"
+            >
+              登録する
+            </button>
+            <div className="space-y-2">
+              {history.map((item) => (
+                <div key={item.id} className="flex justify-between rounded-2xl bg-slate-50 px-3 py-2 text-xs font-bold">
+                  <span>{item.title}</span>
+                  <span>{item.delta > 0 ? `+${item.delta}` : item.delta}pt</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {tab === 'csv' && (
+        <section className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4">
+          <button
+            type="button"
+            onClick={() => {
+              void staffDownload(`/api/admin/points/csv-template?${campusQuery}`)
+                .then((blob) => {
+                  const url = URL.createObjectURL(blob);
+                  const link = document.createElement('a');
+                  link.href = url;
+                  link.download = 'point-template.csv';
+                  link.click();
+                  URL.revokeObjectURL(url);
+                })
+                .catch((downloadError) => setError(downloadError.message));
+            }}
+            className="rounded-2xl bg-slate-900 px-3 py-2 text-xs font-black text-white"
+          >
+            テンプレートCSV書き出し
+          </button>
+          <input type="file" accept=".csv,text/csv" onChange={(event) => setCsvFile(event.target.files?.[0] || null)} className="block text-xs font-bold" />
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (!csvFile) return;
+                const form = new FormData();
+                form.set('mode', 'preview');
+                form.set('file', csvFile);
+                void staffFetch<typeof preview>('/api/admin/points/import-csv', { method: 'POST', body: form })
+                  .then((payload) => setPreview(payload))
+                  .catch((previewError) => setError(previewError.message));
+              }}
+              className="rounded-2xl bg-sky-600 px-3 py-2 text-xs font-black text-white"
+            >
+              プレビュー
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!csvFile) return;
+                const form = new FormData();
+                form.set('mode', 'commit');
+                form.set('file', csvFile);
+                void staffFetch<typeof preview>('/api/admin/points/import-csv', { method: 'POST', body: form })
+                  .then((payload) => { setPreview(payload); setNotice('一括反映しました。'); return loadBatches(); })
+                  .catch((commitError) => setError(commitError.message));
+              }}
+              className="rounded-2xl bg-emerald-600 px-3 py-2 text-xs font-black text-white"
+            >
+              一括反映
+            </button>
+          </div>
+          {preview && (
+            <div className="space-y-2 text-xs font-bold">
+              <p>反映予定 {preview.insert_count}件 / スキップ {preview.skip_count}件 / エラー {preview.error_count}件 / 合計 {preview.total_delta}pt</p>
+              {preview.rows.filter((row) => row.action !== 'insert').map((row) => (
+                <p key={`${row.rowNumber}-${row.studentId}`}>{row.rowNumber}行目 {row.studentId} : {row.action === 'skip' ? 'スキップ' : row.error}</p>
+              ))}
+            </div>
+          )}
+          <div className="space-y-2">
+            <p className="text-xs font-black">取り込み履歴</p>
+            {batches.map((batch) => (
+              <p key={batch.id} className="rounded-2xl bg-slate-50 px-3 py-2 text-xs font-bold">{batch.filename} / {batch.row_count}件 / {batch.total_delta}pt</p>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {tab === 'kiosk' && (
+        <section className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4">
+          <div className="flex flex-wrap gap-2">
+            {role === 'admin' && (
+              <select value={branchId === 'ALL' ? '本川越校' : branchId} onChange={(event) => setBranchId(event.target.value)} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-black">
+                <option value="本川越校">本川越校</option>
+                <option value="所沢校">所沢校</option>
+                <option value="ＥＸ校">ＥＸ校</option>
+              </select>
+            )}
+            <input value={deviceName} onChange={(event) => setDeviceName(event.target.value)} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" placeholder="受付1号機" />
+            <button
+              type="button"
+              onClick={() => {
+                void staffFetch<{ token: string }>('/api/admin/kiosk-devices', {
+                  method: 'POST',
+                  body: JSON.stringify({ branchId: role === 'teacher' ? campus : (branchId === 'ALL' ? '本川越校' : branchId), deviceName }),
+                }).then((payload) => { setIssuedToken(payload.token); setNotice('端末トークンを発行しました。この画面で1回だけ表示します。'); return loadDevices(); })
+                  .catch((issueError) => setError(issueError.message));
+              }}
+              className="rounded-2xl bg-emerald-600 px-3 py-2 text-xs font-black text-white"
+            >
+              新規発行
+            </button>
+          </div>
+          {issuedToken && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3">
+              <p className="text-[11px] font-black text-amber-900">ワンタイム表示トークン</p>
+              <p className="mt-1 break-all font-mono text-xs font-black">{issuedToken}</p>
+              <button type="button" onClick={() => { void navigator.clipboard.writeText(issuedToken); }} className="mt-2 rounded-xl border border-amber-300 px-2 py-1 text-[11px] font-black">コピー</button>
+            </div>
+          )}
+          <div className="space-y-2">
+            {devices.map((device) => (
+              <div key={device.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-50 px-3 py-3 text-xs font-bold">
+                <div>
+                  <p className="text-sm font-black">{device.device_name}</p>
+                  <p>{device.branch_id} / {device.is_active ? '有効' : '失効'} / 最終通信 {formatSeen(device.last_seen_at)}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void staffFetch(`/api/admin/kiosk-devices/${device.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !device.is_active }) })
+                      .then(() => loadDevices())
+                      .catch((patchError) => setError(patchError.message));
+                  }}
+                  className="rounded-xl border border-slate-200 px-3 py-1 text-[11px] font-black"
+                >
+                  {device.is_active ? '失効する' : '有効に戻す'}
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
