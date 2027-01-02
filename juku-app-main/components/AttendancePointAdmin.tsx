@@ -36,8 +36,23 @@ function formatSeen(value: string | null): string {
   return date.toLocaleString('ja-JP');
 }
 
+function monthJstNow(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Tokyo',
+    year: 'numeric',
+    month: '2-digit',
+  }).format(new Date());
+}
+
+function formatJst(value: string): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' });
+}
+
 export default function AttendancePointAdmin({ role, campus }: { role: StaffRole; campus: string }) {
-  const [tab, setTab] = useState<'logs' | 'points' | 'csv' | 'kiosk'>('logs');
+  const [tab, setTab] = useState<'logs' | 'points' | 'csv' | 'kiosk' | 'rewards' | 'rewardItems'>('logs');
   const [branchId, setBranchId] = useState(role === 'teacher' ? campus : 'ALL');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -64,6 +79,40 @@ export default function AttendancePointAdmin({ role, campus }: { role: StaffRole
   const [deviceName, setDeviceName] = useState('受付1号機');
   const [issuedToken, setIssuedToken] = useState('');
 
+  const [rewardMonth, setRewardMonth] = useState(monthJstNow);
+  const [rewardStatus, setRewardStatus] = useState('');
+  const [rewardQuery, setRewardQuery] = useState('');
+  const [rewardSummary, setRewardSummary] = useState({ count: 0, total_points: 0, requested: 0, ordered: 0, delivered: 0 });
+  const [redemptions, setRedemptions] = useState<Array<{
+    id: string;
+    requested_at: string;
+    branch_id: string;
+    grade: string;
+    student_id: string;
+    student_name: string;
+    item_name_snapshot: string;
+    cost_points_snapshot: number;
+    status: string;
+    student_note: string;
+    teacher_note: string;
+  }>>([]);
+  const [rewardItems, setRewardItems] = useState<Array<{
+    id: string;
+    name: string;
+    description: string;
+    cost_points: number;
+    display_order: number;
+    is_open: boolean;
+    stock_note: string;
+  }>>([]);
+  const [canEditItems, setCanEditItems] = useState(false);
+  const [itemName, setItemName] = useState('');
+  const [itemDescription, setItemDescription] = useState('');
+  const [itemCost, setItemCost] = useState('');
+  const [itemOrder, setItemOrder] = useState('0');
+  const [itemStock, setItemStock] = useState('');
+  const [editingItemId, setEditingItemId] = useState('');
+
   const campusQuery = `branch_id=${encodeURIComponent(branchId)}`;
 
   const loadLogs = async () => {
@@ -88,6 +137,24 @@ export default function AttendancePointAdmin({ role, campus }: { role: StaffRole
     setBatches(payload.batches || []);
   };
 
+  const loadRedemptions = async () => {
+    const params = new URLSearchParams();
+    if (rewardMonth) params.set('month', rewardMonth);
+    if (rewardStatus) params.set('status', rewardStatus);
+    params.set('branchId', branchId);
+    if (rewardQuery) params.set('q', rewardQuery);
+    const payload = await staffFetch<{ month: string; summary: typeof rewardSummary; redemptions: typeof redemptions }>(`/api/admin/rewards/redemptions?${params.toString()}`);
+    setRewardMonth(payload.month);
+    setRewardSummary(payload.summary);
+    setRedemptions(payload.redemptions || []);
+  };
+
+  const loadRewardItems = async () => {
+    const payload = await staffFetch<{ items: typeof rewardItems; can_edit: boolean }>('/api/admin/rewards/items');
+    setRewardItems(payload.items || []);
+    setCanEditItems(payload.can_edit === true);
+  };
+
   useEffect(() => {
     setError('');
     const run = async () => {
@@ -96,6 +163,8 @@ export default function AttendancePointAdmin({ role, campus }: { role: StaffRole
         if (tab === 'points') await loadRoster();
         if (tab === 'csv') await loadBatches();
         if (tab === 'kiosk') await loadDevices();
+        if (tab === 'rewards') await loadRedemptions();
+        if (tab === 'rewardItems') await loadRewardItems();
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : '読み込みに失敗しました。');
       }
@@ -106,9 +175,9 @@ export default function AttendancePointAdmin({ role, campus }: { role: StaffRole
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        {(['logs', 'points', 'csv', 'kiosk'] as const).map((item) => (
+        {(['logs', 'points', 'csv', 'kiosk', 'rewards', 'rewardItems'] as const).map((item) => (
           <button key={item} type="button" onClick={() => setTab(item)} className={tab === item ? 'rounded-2xl bg-sky-600 px-3 py-2 text-xs font-black text-white' : 'rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-black'}>
-            {item === 'logs' ? '出退ログ' : item === 'points' ? 'ポイント個別入力' : item === 'csv' ? 'ポイントCSV一括' : '受付端末管理'}
+            {item === 'logs' ? '出退ログ' : item === 'points' ? 'ポイント個別入力' : item === 'csv' ? 'ポイントCSV一括' : item === 'kiosk' ? '受付端末管理' : item === 'rewards' ? '交換申請管理' : '商品マスタ'}
           </button>
         ))}
         {role === 'admin' && (
@@ -331,6 +400,183 @@ export default function AttendancePointAdmin({ role, campus }: { role: StaffRole
                   {device.is_active ? '失効する' : '有効に戻す'}
                 </button>
               </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {tab === 'rewards' && (
+        <section className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4">
+          <p className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-[11px] font-bold text-amber-900">
+            ※取消・自動返還はありません。在庫切れ等で返還する場合は『ポイント個別入力』で手動 +pt（調整）し、教師メモに記録してください。
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <input type="month" value={rewardMonth} onChange={(event) => setRewardMonth(event.target.value)} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
+            <select value={rewardStatus} onChange={(event) => setRewardStatus(event.target.value)} className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-black">
+              <option value="">全ステータス</option>
+              <option value="requested">申請中</option>
+              <option value="ordered">発注済</option>
+              <option value="delivered">渡し済</option>
+            </select>
+            <input value={rewardQuery} onChange={(event) => setRewardQuery(event.target.value)} placeholder="氏名・独自ID" className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
+            <button type="button" onClick={() => { void loadRedemptions().catch((loadError) => setError(loadError.message)); }} className="rounded-2xl bg-slate-900 px-3 py-2 text-xs font-black text-white">絞り込み</button>
+            <button
+              type="button"
+              onClick={() => {
+                const params = new URLSearchParams();
+                if (rewardMonth) params.set('month', rewardMonth);
+                if (rewardStatus) params.set('status', rewardStatus);
+                params.set('branchId', branchId);
+                if (rewardQuery) params.set('q', rewardQuery);
+                void staffDownload(`/api/admin/rewards/redemptions/export-csv?${params.toString()}`)
+                  .then((blob) => {
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = `ylog_rewards_${rewardMonth || 'month'}.csv`;
+                    link.click();
+                    URL.revokeObjectURL(url);
+                  })
+                  .catch((downloadError) => setError(downloadError.message));
+              }}
+              className="rounded-2xl bg-sky-600 px-3 py-2 text-xs font-black text-white"
+            >
+              この条件でCSV書き出し
+            </button>
+          </div>
+          <p className="text-xs font-black">件数 {rewardSummary.count} / 合計 {rewardSummary.total_points}pt / 申請中 {rewardSummary.requested} / 発注済 {rewardSummary.ordered} / 渡し済 {rewardSummary.delivered}</p>
+          <div className="space-y-2">
+            {redemptions.length === 0 && <p className="py-4 text-center text-xs font-bold text-slate-500">この条件の交換申請はありません</p>}
+            {redemptions.map((item) => (
+              <article key={item.id} className="space-y-2 rounded-2xl bg-slate-50 p-3 text-xs font-bold">
+                <p>{formatJst(item.requested_at)} / {item.branch_id} / {item.grade} / {item.student_id} / {item.student_name}</p>
+                <p>{item.item_name_snapshot} / {item.cost_points_snapshot}pt</p>
+                {item.student_note && <p className="text-slate-500">生徒メモ: {item.student_note}</p>}
+                <div className="flex flex-wrap gap-2">
+                  <select
+                    value={item.status}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      if (!window.confirm('ステータスを変更します。取消やポイント返還はできません。よろしいですか？')) {
+                        void loadRedemptions();
+                        return;
+                      }
+                      void staffFetch(`/api/admin/rewards/redemptions/${item.id}`, { method: 'PATCH', body: JSON.stringify({ status: next, teacher_note: item.teacher_note }) })
+                        .then(() => loadRedemptions())
+                        .catch((patchError) => setError(patchError.message));
+                    }}
+                    className="rounded-xl border border-slate-200 px-2 py-1 text-xs font-black"
+                  >
+                    <option value="requested">申請中</option>
+                    <option value="ordered">発注済</option>
+                    <option value="delivered">渡し済</option>
+                  </select>
+                  <input
+                    value={item.teacher_note}
+                    onChange={(event) => setRedemptions((current) => current.map((row) => (row.id === item.id ? { ...row, teacher_note: event.target.value } : row)))}
+                    placeholder="教師メモ"
+                    className="min-w-40 flex-1 rounded-xl border border-slate-200 px-2 py-1 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void staffFetch(`/api/admin/rewards/redemptions/${item.id}`, { method: 'PATCH', body: JSON.stringify({ teacher_note: item.teacher_note }) })
+                        .then(() => { setNotice('教師メモを保存しました。'); return loadRedemptions(); })
+                        .catch((patchError) => setError(patchError.message));
+                    }}
+                    className="rounded-xl bg-slate-900 px-3 py-1 text-[11px] font-black text-white"
+                  >
+                    メモ保存
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {tab === 'rewardItems' && (
+        <section className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4">
+          <p className="text-[11px] font-bold text-slate-500">
+            {canEditItems ? '商品の追加・編集ができます。受付停止しても過去申請の商品名・ポイントは変わりません。' : '商品マスタの変更は管理者のみです。閲覧はできます。'}
+          </p>
+          {canEditItems && (
+            <div className="grid gap-2 md:grid-cols-2">
+              <input value={itemName} onChange={(event) => setItemName(event.target.value)} placeholder="商品名" className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
+              <input value={itemCost} onChange={(event) => setItemCost(event.target.value)} placeholder="必要pt（正の整数）" className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
+              <input value={itemOrder} onChange={(event) => setItemOrder(event.target.value)} placeholder="表示順" className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
+              <input value={itemStock} onChange={(event) => setItemStock(event.target.value)} placeholder="在庫メモ" className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
+              <textarea value={itemDescription} onChange={(event) => setItemDescription(event.target.value)} placeholder="説明" className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold md:col-span-2" rows={2} />
+              <button
+                type="button"
+                onClick={() => {
+                  const body = {
+                    name: itemName,
+                    description: itemDescription,
+                    cost_points: Number(itemCost),
+                    display_order: Number(itemOrder),
+                    stock_note: itemStock,
+                    is_open: true,
+                  };
+                  const request = editingItemId
+                    ? staffFetch(`/api/admin/rewards/items/${editingItemId}`, { method: 'PATCH', body: JSON.stringify(body) })
+                    : staffFetch('/api/admin/rewards/items', { method: 'POST', body: JSON.stringify(body) });
+                  void request
+                    .then(() => {
+                      setNotice(editingItemId ? '商品を更新しました。' : '商品を追加しました。');
+                      setEditingItemId('');
+                      setItemName('');
+                      setItemDescription('');
+                      setItemCost('');
+                      setItemOrder('0');
+                      setItemStock('');
+                      return loadRewardItems();
+                    })
+                    .catch((saveError) => setError(saveError.message));
+                }}
+                className="rounded-2xl bg-emerald-600 px-3 py-2 text-xs font-black text-white md:col-span-2"
+              >
+                {editingItemId ? '商品を更新する' : '商品を追加する'}
+              </button>
+            </div>
+          )}
+          <div className="space-y-2">
+            {rewardItems.map((item) => (
+              <article key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-50 p-3 text-xs font-bold">
+                <div>
+                  <p className="text-sm font-black">{item.display_order}. {item.name} / {item.cost_points}pt / {item.is_open ? '受付中' : '受付停止'}</p>
+                  {item.stock_note && <p className="text-slate-500">{item.stock_note}</p>}
+                </div>
+                {canEditItems && (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingItemId(item.id);
+                        setItemName(item.name);
+                        setItemDescription(item.description);
+                        setItemCost(String(item.cost_points));
+                        setItemOrder(String(item.display_order));
+                        setItemStock(item.stock_note);
+                      }}
+                      className="rounded-xl border border-slate-200 px-3 py-1 text-[11px] font-black"
+                    >
+                      編集
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void staffFetch(`/api/admin/rewards/items/${item.id}`, { method: 'PATCH', body: JSON.stringify({ is_open: !item.is_open }) })
+                          .then(() => loadRewardItems())
+                          .catch((patchError) => setError(patchError.message));
+                      }}
+                      className="rounded-xl border border-slate-200 px-3 py-1 text-[11px] font-black"
+                    >
+                      {item.is_open ? '受付停止' : '受付再開'}
+                    </button>
+                  </div>
+                )}
+              </article>
             ))}
           </div>
         </section>

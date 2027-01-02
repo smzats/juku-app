@@ -40,6 +40,10 @@ export function todayJst(now = new Date()): string {
   }).format(now);
 }
 
+export function monthJst(now = new Date()): string {
+  return todayJst(now).slice(0, 7);
+}
+
 export function attendanceReferenceKey(studentId: string, dateJst: string): string {
   return `att:${studentId}:${dateJst}`;
 }
