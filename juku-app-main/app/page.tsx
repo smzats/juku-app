@@ -8285,7 +8285,7 @@ function SkeletonLoader() {
             )}
           </form>
 
-          <a href="/guardian/login" className="block w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 text-center text-xs font-black text-slate-700">
+          <a href="/guardian/login" className="block w-full rounded-2xl bg-emerald-600 py-3 text-center text-xs font-black text-white hover:bg-emerald-700">
             保護者の方はこちら（6桁コードでログイン）
           </a>
 

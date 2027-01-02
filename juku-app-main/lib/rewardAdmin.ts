@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { monthJst } from '@/lib/attendanceLogic';
 import { studentInScope } from '@/lib/attendanceStaff';
-import { isRewardStatus, isTargetMonth, rewardSchemaMissing, rewardStatusLabel } from '@/lib/rewardLogic';
+import { isRewardStatus, isTargetMonth, rewardExtrasMissing, rewardSchemaMissing, rewardStatusLabel } from '@/lib/rewardLogic';
 
 export type RewardRedemptionRow = {
   id: string;
@@ -10,6 +10,7 @@ export type RewardRedemptionRow = {
   grade: string;
   branch_id: string;
   item_name_snapshot: string;
+  item_code_snapshot: string;
   cost_points_snapshot: number;
   target_month: string;
   status: string;
@@ -33,14 +34,25 @@ export async function listRewardRedemptions(
   },
 ): Promise<{ month: string; rows: RewardRedemptionRow[]; error: string | null; statusCode: number }> {
   const month = isTargetMonth(input.month) ? input.month : monthJst();
+  const baseSelect = 'id,student_id,reward_item_id,item_name_snapshot,cost_points_snapshot,target_month,status,student_note,teacher_note,requested_at';
   let query = admin
     .from('reward_redemptions')
-    .select('id,student_id,item_name_snapshot,cost_points_snapshot,target_month,status,student_note,teacher_note,requested_at')
+    .select(`${baseSelect},item_code_snapshot`)
     .eq('target_month', month)
     .order('requested_at', { ascending: false })
     .limit(500);
   if (isRewardStatus(input.status)) query = query.eq('status', input.status);
-  const listed = await query;
+  let listed = await query;
+  if (listed.error && rewardExtrasMissing(listed.error.message)) {
+    let fallback = admin
+      .from('reward_redemptions')
+      .select(baseSelect)
+      .eq('target_month', month)
+      .order('requested_at', { ascending: false })
+      .limit(500);
+    if (isRewardStatus(input.status)) fallback = fallback.eq('status', input.status);
+    listed = await fallback;
+  }
   if (listed.error) {
     return {
       month,
@@ -60,6 +72,19 @@ export async function listRewardRedemptions(
     : { data: [], error: null };
   if (students.error) return { month, rows: [], error: students.error.message, statusCode: 500 };
   const studentMap = new Map((students.data || []).map((row) => [text(row.id), row]));
+
+  const itemIds: string[] = [];
+  for (const row of listed.data || []) {
+    const id = text(row.reward_item_id);
+    if (id && !itemIds.includes(id)) itemIds.push(id);
+  }
+  const items = itemIds.length
+    ? await admin.from('reward_items').select('id,item_code').in('id', itemIds)
+    : { data: [], error: null };
+  const itemCodeMap = new Map<string, string>();
+  if (!items.error) {
+    for (const row of items.data || []) itemCodeMap.set(text(row.id), text(row.item_code));
+  }
   const needle = input.query.toLowerCase();
 
   const rows = (listed.data || []).flatMap((row) => {
@@ -73,6 +98,7 @@ export async function listRewardRedemptions(
       grade: text(student?.grade),
       branch_id: branchId,
       item_name_snapshot: text(row.item_name_snapshot),
+      item_code_snapshot: text(row.item_code_snapshot) || itemCodeMap.get(text(row.reward_item_id)) || '',
       cost_points_snapshot: Number(row.cost_points_snapshot || 0),
       target_month: text(row.target_month),
       status: text(row.status),

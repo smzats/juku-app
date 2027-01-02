@@ -1,12 +1,21 @@
 import { NextResponse } from 'next/server';
 import { requireAttendanceStaff } from '@/lib/attendanceStaff';
-import { rewardSchemaMissing } from '@/lib/rewardLogic';
+import { maybeRemoveUnusedRewardImage } from '@/lib/rewardImages';
+import {
+  duplicateItemCodeError,
+  normalizeImageUrl,
+  normalizeItemCode,
+  rewardExtrasMissing,
+  rewardSchemaMissing,
+} from '@/lib/rewardLogic';
 
 export const runtime = 'nodejs';
 
 function text(value: unknown): string {
   return value == null ? '' : String(value).trim();
 }
+
+const ITEM_SELECT = 'id,name,description,cost_points,display_order,is_open,stock_note,item_code,image_url';
 
 export async function PATCH(request: Request, context: { params: { id: string } }) {
   const auth = await requireAttendanceStaff(request);
@@ -23,6 +32,18 @@ export async function PATCH(request: Request, context: { params: { id: string } 
   } catch {
     return NextResponse.json({ error: 'リクエストを読み取れませんでした。' }, { status: 400 });
   }
+
+  const current = await auth.admin.from('reward_items').select(ITEM_SELECT).eq('id', id).limit(1);
+  if (current.error && rewardExtrasMissing(current.error.message)) {
+    return NextResponse.json({ error: '商品コード・写真用の列が未作成です。attendance_reward_extras.sql を確認して実行してください。' }, { status: 503 });
+  }
+  if (current.error) {
+    return NextResponse.json({
+      error: rewardSchemaMissing(current.error.message) ? '商品交換用テーブルが未作成です。SQLを実行してください。' : current.error.message,
+    }, { status: rewardSchemaMissing(current.error.message) ? 503 : 500 });
+  }
+  const existing = current.data?.[0] as Record<string, unknown> | undefined;
+  if (!existing?.id) return NextResponse.json({ error: '商品が見つかりません。' }, { status: 404 });
 
   const patch: Record<string, unknown> = {};
   if ('name' in body) {
@@ -43,20 +64,42 @@ export async function PATCH(request: Request, context: { params: { id: string } 
   }
   if ('is_open' in body) patch.is_open = body.is_open === true;
   if ('stock_note' in body) patch.stock_note = text(body.stock_note) || null;
+  if ('item_code' in body) patch.item_code = normalizeItemCode(body.item_code);
+  if ('image_url' in body) {
+    const image = normalizeImageUrl(body.image_url);
+    if (!image.ok) return NextResponse.json({ error: image.error }, { status: 400 });
+    patch.image_url = image.url;
+  }
   if (Object.keys(patch).length === 0) return NextResponse.json({ error: '変更内容がありません。' }, { status: 400 });
 
   const updated = await auth.admin
     .from('reward_items')
     .update(patch)
     .eq('id', id)
-    .select('id,name,description,cost_points,display_order,is_open,stock_note')
+    .select(ITEM_SELECT)
     .limit(1);
   if (updated.error) {
+    if (duplicateItemCodeError(updated.error.message, updated.error.code)) {
+      return NextResponse.json({ error: '同じ商品コードがすでに使われています。' }, { status: 409 });
+    }
     return NextResponse.json({
       error: rewardSchemaMissing(updated.error.message) ? '商品交換用テーブルが未作成です。SQLを実行してください。' : updated.error.message,
     }, { status: rewardSchemaMissing(updated.error.message) ? 503 : 500 });
   }
   if (!updated.data?.[0]?.id) return NextResponse.json({ error: '商品が見つかりません。' }, { status: 404 });
+
+  if ('image_url' in patch) {
+    const previous = text(existing.image_url);
+    const next = text(patch.image_url);
+    if (previous && previous !== next) {
+      try {
+        await maybeRemoveUnusedRewardImage(auth.admin, previous, id);
+      } catch {
+        // Keep the URL update even if unused image cleanup fails.
+      }
+    }
+  }
+
   const row = updated.data[0] as Record<string, unknown>;
   return NextResponse.json({
     item: {
@@ -67,6 +110,8 @@ export async function PATCH(request: Request, context: { params: { id: string } 
       display_order: Number(row.display_order || 0),
       is_open: row.is_open === true,
       stock_note: text(row.stock_note),
+      item_code: text(row.item_code),
+      image_url: text(row.image_url),
     },
   });
 }

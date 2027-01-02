@@ -51,6 +51,33 @@ function formatJst(value: string): string {
   return date.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' });
 }
 
+async function compressRewardPhoto(file: File): Promise<File> {
+  const bitmap = await createImageBitmap(file);
+  const maxSide = 960;
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const width = Math.max(1, Math.round(bitmap.width * scale));
+  const height = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('画像を処理できませんでした。');
+  context.drawImage(bitmap, 0, 0, width, height);
+  const mime = file.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((next) => (next ? resolve(next) : reject(new Error('画像を圧縮できませんでした。'))), mime, 0.82);
+  });
+  const ext = mime === 'image/webp' ? 'webp' : 'jpg';
+  return new File([blob], `reward.${ext}`, { type: mime });
+}
+
+function RewardThumb({ src }: { src: string }) {
+  if (src) {
+    return <img src={src} alt="" className="h-14 w-14 rounded-2xl object-cover" />;
+  }
+  return <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white text-[10px] font-black text-slate-400">写真なし</div>;
+}
+
 export default function AttendancePointAdmin({ role, campus }: { role: StaffRole; campus: string }) {
   const [tab, setTab] = useState<'logs' | 'points' | 'csv' | 'kiosk' | 'rewards' | 'rewardItems'>('logs');
   const [branchId, setBranchId] = useState(role === 'teacher' ? campus : 'ALL');
@@ -92,6 +119,7 @@ export default function AttendancePointAdmin({ role, campus }: { role: StaffRole
     student_id: string;
     student_name: string;
     item_name_snapshot: string;
+    item_code_snapshot: string;
     cost_points_snapshot: number;
     status: string;
     student_note: string;
@@ -105,6 +133,8 @@ export default function AttendancePointAdmin({ role, campus }: { role: StaffRole
     display_order: number;
     is_open: boolean;
     stock_note: string;
+    item_code: string;
+    image_url: string;
   }>>([]);
   const [canEditItems, setCanEditItems] = useState(false);
   const [itemName, setItemName] = useState('');
@@ -112,6 +142,9 @@ export default function AttendancePointAdmin({ role, campus }: { role: StaffRole
   const [itemCost, setItemCost] = useState('');
   const [itemOrder, setItemOrder] = useState('0');
   const [itemStock, setItemStock] = useState('');
+  const [itemCode, setItemCode] = useState('');
+  const [itemImageUrl, setItemImageUrl] = useState('');
+  const [itemImageBusy, setItemImageBusy] = useState(false);
   const [editingItemId, setEditingItemId] = useState('');
 
   const campusQuery = `branch_id=${encodeURIComponent(branchId)}`;
@@ -455,7 +488,7 @@ export default function AttendancePointAdmin({ role, campus }: { role: StaffRole
             {redemptions.map((item) => (
               <article key={item.id} className="space-y-2 rounded-2xl bg-slate-50 p-3 text-xs font-bold">
                 <p>{formatJst(item.requested_at)} / {item.branch_id} / {item.grade} / {item.student_id} / {item.student_name}</p>
-                <p>{item.item_name_snapshot} / {item.cost_points_snapshot}pt</p>
+                <p>{item.item_code_snapshot ? `${item.item_code_snapshot} / ` : ''}{item.item_name_snapshot} / {item.cost_points_snapshot}pt</p>
                 {item.student_note && <p className="text-slate-500">生徒メモ: {item.student_note}</p>}
                 <div className="flex flex-wrap gap-2">
                   <select
@@ -507,11 +540,61 @@ export default function AttendancePointAdmin({ role, campus }: { role: StaffRole
           </p>
           {canEditItems && (
             <div className="grid gap-2 md:grid-cols-2">
-              <input value={itemName} onChange={(event) => setItemName(event.target.value)} placeholder="商品名" className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
-              <input value={itemCost} onChange={(event) => setItemCost(event.target.value)} placeholder="必要pt（正の整数）" className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
-              <input value={itemOrder} onChange={(event) => setItemOrder(event.target.value)} placeholder="表示順" className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
-              <input value={itemStock} onChange={(event) => setItemStock(event.target.value)} placeholder="在庫メモ" className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
-              <textarea value={itemDescription} onChange={(event) => setItemDescription(event.target.value)} placeholder="説明" className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold md:col-span-2" rows={2} />
+              <label className="block text-[11px] font-black text-slate-600">
+                商品名
+                <input value={itemName} onChange={(event) => setItemName(event.target.value)} placeholder="商品名" className="mt-1 w-full rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
+              </label>
+              <label className="block text-[11px] font-black text-slate-600">
+                必要ポイント（正の整数）
+                <input value={itemCost} onChange={(event) => setItemCost(event.target.value)} placeholder="必要pt（正の整数）" className="mt-1 w-full rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
+              </label>
+              <label className="block text-[11px] font-black text-slate-600">
+                表示順（小さい順）
+                <input value={itemOrder} onChange={(event) => setItemOrder(event.target.value)} placeholder="表示順" className="mt-1 w-full rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
+              </label>
+              <label className="block text-[11px] font-black text-slate-600">
+                在庫メモ
+                <input value={itemStock} onChange={(event) => setItemStock(event.target.value)} placeholder="在庫メモ" className="mt-1 w-full rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
+              </label>
+              <label className="block text-[11px] font-black text-slate-600">
+                商品コード（任意・例：G-001）
+                <input value={itemCode} onChange={(event) => setItemCode(event.target.value.slice(0, 32))} placeholder="G-001" className="mt-1 w-full rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
+              </label>
+              <label className="block text-[11px] font-black text-slate-600 md:col-span-2">
+                説明
+                <textarea value={itemDescription} onChange={(event) => setItemDescription(event.target.value)} placeholder="説明" className="mt-1 w-full rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" rows={2} />
+              </label>
+              <div className="space-y-2 md:col-span-2">
+                <p className="text-[11px] font-black text-slate-600">商品写真（任意）</p>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  disabled={itemImageBusy}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = '';
+                    if (!file) return;
+                    setItemImageBusy(true);
+                    void compressRewardPhoto(file)
+                      .then((compressed) => {
+                        const form = new FormData();
+                        form.set('file', compressed);
+                        return staffFetch<{ image_url: string }>('/api/admin/rewards/upload-image', { method: 'POST', body: form });
+                      })
+                      .then((payload) => setItemImageUrl(payload.image_url || ''))
+                      .catch((uploadError) => setError(uploadError.message))
+                      .finally(() => setItemImageBusy(false));
+                  }}
+                  className="block text-xs font-bold"
+                />
+                <div className="flex items-center gap-3">
+                  <RewardThumb src={itemImageUrl} />
+                  {itemImageUrl && (
+                    <button type="button" onClick={() => setItemImageUrl('')} className="rounded-xl border border-slate-200 px-3 py-1 text-[11px] font-black">写真を外す</button>
+                  )}
+                  {itemImageBusy && <p className="text-[11px] font-bold text-slate-500">写真をアップロードしています。</p>}
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => {
@@ -521,6 +604,8 @@ export default function AttendancePointAdmin({ role, campus }: { role: StaffRole
                     cost_points: Number(itemCost),
                     display_order: Number(itemOrder),
                     stock_note: itemStock,
+                    item_code: itemCode,
+                    image_url: itemImageUrl,
                     is_open: true,
                   };
                   const request = editingItemId
@@ -535,6 +620,8 @@ export default function AttendancePointAdmin({ role, campus }: { role: StaffRole
                       setItemCost('');
                       setItemOrder('0');
                       setItemStock('');
+                      setItemCode('');
+                      setItemImageUrl('');
                       return loadRewardItems();
                     })
                     .catch((saveError) => setError(saveError.message));
@@ -548,9 +635,12 @@ export default function AttendancePointAdmin({ role, campus }: { role: StaffRole
           <div className="space-y-2">
             {rewardItems.map((item) => (
               <article key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-50 p-3 text-xs font-bold">
-                <div>
-                  <p className="text-sm font-black">{item.display_order}. {item.name} / {item.cost_points}pt / {item.is_open ? '受付中' : '受付停止'}</p>
-                  {item.stock_note && <p className="text-slate-500">{item.stock_note}</p>}
+                <div className="flex items-center gap-3">
+                  <RewardThumb src={item.image_url} />
+                  <div>
+                    <p className="text-sm font-black">{item.display_order}. {item.item_code ? `${item.item_code} / ` : ''}{item.name} / {item.cost_points}pt / {item.is_open ? '受付中' : '受付停止'}</p>
+                    {item.stock_note && <p className="text-slate-500">{item.stock_note}</p>}
+                  </div>
                 </div>
                 {canEditItems && (
                   <div className="flex gap-2">
@@ -563,6 +653,8 @@ export default function AttendancePointAdmin({ role, campus }: { role: StaffRole
                         setItemCost(String(item.cost_points));
                         setItemOrder(String(item.display_order));
                         setItemStock(item.stock_note);
+                        setItemCode(item.item_code || '');
+                        setItemImageUrl(item.image_url || '');
                       }}
                       className="rounded-xl border border-slate-200 px-3 py-1 text-[11px] font-black"
                     >

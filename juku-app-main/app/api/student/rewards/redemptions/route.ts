@@ -6,6 +6,7 @@ import {
   STUDENT_NOTE_MAX,
   clipNote,
   mapRewardRpcError,
+  rewardExtrasMissing,
   rewardSchemaMissing,
   rewardStatusLabel,
 } from '@/lib/rewardLogic';
@@ -20,6 +21,7 @@ function asRedemption(row: Record<string, unknown>) {
   return {
     id: text(row.id),
     item_name_snapshot: text(row.item_name_snapshot),
+    item_code_snapshot: text(row.item_code_snapshot),
     cost_points_snapshot: Number(row.cost_points_snapshot || 0),
     target_month: text(row.target_month),
     status: text(row.status),
@@ -39,20 +41,45 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'このアカウントでは商品交換できません。' }, { status: 403 });
   }
 
-  const listed = await auth.admin
+  let listed = await auth.admin
     .from('reward_redemptions')
-    .select('id,item_name_snapshot,cost_points_snapshot,target_month,status,student_note,requested_at')
+    .select('id,reward_item_id,item_name_snapshot,item_code_snapshot,cost_points_snapshot,target_month,status,student_note,requested_at')
     .eq('student_id', loaded.student.id)
     .order('requested_at', { ascending: false })
     .limit(100);
+  if (listed.error && rewardExtrasMissing(listed.error.message)) {
+    listed = await auth.admin
+      .from('reward_redemptions')
+      .select('id,reward_item_id,item_name_snapshot,cost_points_snapshot,target_month,status,student_note,requested_at')
+      .eq('student_id', loaded.student.id)
+      .order('requested_at', { ascending: false })
+      .limit(100);
+  }
   if (listed.error) {
     return NextResponse.json({
       error: rewardSchemaMissing(listed.error.message) ? '商品交換用テーブルが未作成です。SQLを実行してください。' : listed.error.message,
     }, { status: rewardSchemaMissing(listed.error.message) ? 503 : 500 });
   }
 
+  const itemIds: string[] = [];
+  for (const row of listed.data || []) {
+    const id = text(row.reward_item_id);
+    if (id && !itemIds.includes(id)) itemIds.push(id);
+  }
+  const items = itemIds.length
+    ? await auth.admin.from('reward_items').select('id,item_code').in('id', itemIds)
+    : { data: [], error: null };
+  const itemCodeMap = new Map<string, string>();
+  if (!items.error) {
+    for (const row of items.data || []) itemCodeMap.set(text(row.id), text(row.item_code));
+  }
+
   return NextResponse.json({
-    redemptions: (listed.data || []).map((row) => asRedemption(row as Record<string, unknown>)),
+    redemptions: (listed.data || []).map((row) => {
+      const mapped = asRedemption(row as Record<string, unknown>);
+      if (!mapped.item_code_snapshot) mapped.item_code_snapshot = itemCodeMap.get(text(row.reward_item_id)) || '';
+      return mapped;
+    }),
   });
 }
 
@@ -88,6 +115,18 @@ export async function POST(request: Request) {
   }
 
   const created = (Array.isArray(rpc.data) ? rpc.data[0] : rpc.data) as Record<string, unknown> | null;
+  if (created?.id) {
+    const item = await auth.admin.from('reward_items').select('item_code').eq('id', itemId).limit(1);
+    const itemCode = text(item.data?.[0]?.item_code);
+    if (itemCode) {
+      const snapped = await auth.admin
+        .from('reward_redemptions')
+        .update({ item_code_snapshot: itemCode })
+        .eq('id', text(created.id))
+        .eq('student_id', loaded.student.id);
+      if (!snapped.error) created.item_code_snapshot = itemCode;
+    }
+  }
   const balance = await getPointBalance(auth.admin, loaded.student.id);
   return NextResponse.json({
     redemption: created ? asRedemption(created) : null,

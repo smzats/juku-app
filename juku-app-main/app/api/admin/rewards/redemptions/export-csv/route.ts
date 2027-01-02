@@ -32,6 +32,7 @@ export async function GET(request: Request) {
     row.grade,
     row.student_id,
     row.student_name,
+    row.item_code_snapshot,
     row.item_name_snapshot,
     String(row.cost_points_snapshot),
     rewardStatusLabel(row.status),

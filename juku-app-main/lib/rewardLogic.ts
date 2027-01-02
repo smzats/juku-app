@@ -14,6 +14,7 @@ export const REWARD_CSV_HEADERS = [
   '学年',
   '独自ID',
   '氏名',
+  '商品コード',
   '商品名',
   '消費pt',
   'ステータス',
@@ -23,6 +24,9 @@ export const REWARD_CSV_HEADERS = [
 
 export const STUDENT_NOTE_MAX = 200;
 export const TEACHER_NOTE_MAX = 500;
+export const ITEM_CODE_MAX = 32;
+export const REWARD_IMAGE_BUCKET = 'reward-images';
+export const REWARD_IMAGE_MAX_BYTES = 3 * 1024 * 1024;
 
 export function isRewardStatus(value: unknown): value is RewardStatus {
   return value === 'requested' || value === 'ordered' || value === 'delivered';
@@ -38,6 +42,68 @@ export function isTargetMonth(value: string): boolean {
 
 export function rewardSchemaMissing(message: string): boolean {
   return /reward_items|reward_redemptions|request_reward_redemption|schema cache|does not exist/i.test(message);
+}
+
+export function rewardExtrasMissing(message: string): boolean {
+  return /item_code|image_url|item_code_snapshot/i.test(message);
+}
+
+export function normalizeItemCode(value: unknown): string | null {
+  const text = value == null ? '' : String(value).trim();
+  if (!text) return null;
+  return text.slice(0, ITEM_CODE_MAX);
+}
+
+export function isSafeRewardImageUrl(value: unknown): boolean {
+  const raw = value == null ? '' : String(value).trim();
+  if (!raw) return true;
+  const lower = raw.toLowerCase();
+  if (lower.startsWith('javascript:') || lower.startsWith('data:') || lower.startsWith('vbscript:') || lower.startsWith('file:')) {
+    return false;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:') return false;
+  const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+  if (supabaseUrl) {
+    try {
+      const base = new URL(supabaseUrl);
+      if (parsed.origin === base.origin) {
+        return parsed.pathname.startsWith('/storage/v1/object/public/reward-images/');
+      }
+    } catch {
+      // Fall through to generic https check.
+    }
+  }
+  return true;
+}
+
+export function normalizeImageUrl(value: unknown): { ok: true; url: string | null } | { ok: false; error: string } {
+  const raw = value == null ? '' : String(value).trim();
+  if (!raw) return { ok: true, url: null };
+  if (!isSafeRewardImageUrl(raw)) return { ok: false, error: '商品写真のURLが正しくありません。' };
+  return { ok: true, url: raw };
+}
+
+export function rewardImageObjectPath(imageUrl: string): string | null {
+  try {
+    const parsed = new URL(imageUrl);
+    const marker = '/storage/v1/object/public/reward-images/';
+    const index = parsed.pathname.indexOf(marker);
+    if (index < 0) return null;
+    const path = decodeURIComponent(parsed.pathname.slice(index + marker.length));
+    return path && !path.includes('..') ? path : null;
+  } catch {
+    return null;
+  }
+}
+
+export function duplicateItemCodeError(message: string, code?: string): boolean {
+  return code === '23505' || /reward_items_item_code_uidx|duplicate key/i.test(message);
 }
 
 export function mapRewardRpcError(message: string): { error: string; status: number } {

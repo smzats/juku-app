@@ -18,11 +18,14 @@ type RewardItem = {
   description: string;
   cost_points: number;
   stock_note: string;
+  item_code: string;
+  image_url: string;
 };
 
 type Redemption = {
   id: string;
   item_name_snapshot: string;
+  item_code_snapshot: string;
   cost_points_snapshot: number;
   target_month: string;
   status: string;
@@ -173,7 +176,13 @@ export default function StudentAttendancePage() {
                   const disabled = shortage > 0;
                   return (
                     <article key={item.id} className="space-y-2 rounded-3xl border border-slate-200 bg-white p-4">
+                      {item.image_url ? (
+                        <img src={item.image_url} alt={item.name} className="h-36 w-full rounded-2xl object-cover" />
+                      ) : (
+                        <div className="flex h-24 w-full items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50 text-[11px] font-black text-slate-400">写真なし</div>
+                      )}
                       <p className="text-sm font-black">{item.name}</p>
+                      {item.item_code && <p className="text-[11px] font-bold text-slate-500">商品コード: {item.item_code}</p>}
                       {item.description && <p className="text-xs font-bold text-slate-500">{item.description}</p>}
                       <p className="text-xs font-black text-slate-700">{item.cost_points}pt</p>
                       {item.stock_note && <p className="text-[11px] font-bold text-slate-500">{item.stock_note}</p>}
@@ -201,6 +210,7 @@ export default function StudentAttendancePage() {
                       <p className="font-black">{item.item_name_snapshot}</p>
                       <span className="rounded-full bg-white px-2 py-1 text-[10px] font-black">{item.status_label || item.status}</span>
                     </div>
+                    {item.item_code_snapshot && <p className="text-slate-500">商品コード: {item.item_code_snapshot}</p>}
                     <p>{item.requested_at ? new Date(item.requested_at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' }) : ''} / {item.target_month} / {item.cost_points_snapshot}pt</p>
                     {item.student_note && <p className="text-slate-500">{item.student_note}</p>}
                   </article>
@@ -215,7 +225,13 @@ export default function StudentAttendancePage() {
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 p-4">
           <div className="w-full max-w-md space-y-3 rounded-3xl bg-white p-5 text-slate-800">
             <p className="text-sm font-black">交換内容の確認</p>
+            {confirmItem.image_url ? (
+              <img src={confirmItem.image_url} alt={confirmItem.name} className="h-32 w-full rounded-2xl object-cover" />
+            ) : (
+              <div className="flex h-20 w-full items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50 text-[11px] font-black text-slate-400">写真なし</div>
+            )}
             <p className="text-xs font-bold">商品名: {confirmItem.name}</p>
+            {confirmItem.item_code && <p className="text-xs font-bold">商品コード: {confirmItem.item_code}</p>}
             <p className="text-xs font-bold">消費ポイント: {confirmItem.cost_points}pt</p>
             <p className="text-xs font-bold">交換後の残りポイント: {rewardBalance - confirmItem.cost_points}pt</p>
             <label className="block text-xs font-bold text-slate-600">

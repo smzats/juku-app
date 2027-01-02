@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireStudent } from '@/lib/adminVideoAuth';
 import { getPointBalance, loadAttendanceStudent } from '@/lib/attendancePoints';
-import { rewardSchemaMissing } from '@/lib/rewardLogic';
+import { rewardExtrasMissing, rewardSchemaMissing } from '@/lib/rewardLogic';
 
 export const runtime = 'nodejs';
 
@@ -19,12 +19,20 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'このアカウントでは商品交換できません。' }, { status: 403 });
   }
 
-  const items = await auth.admin
+  let items = await auth.admin
     .from('reward_items')
-    .select('id,name,description,cost_points,display_order,is_open,stock_note')
+    .select('id,name,description,cost_points,display_order,is_open,stock_note,item_code,image_url')
     .eq('is_open', true)
     .order('display_order', { ascending: true })
     .order('name', { ascending: true });
+  if (items.error && rewardExtrasMissing(items.error.message)) {
+    items = await auth.admin
+      .from('reward_items')
+      .select('id,name,description,cost_points,display_order,is_open,stock_note')
+      .eq('is_open', true)
+      .order('display_order', { ascending: true })
+      .order('name', { ascending: true });
+  }
   if (items.error) {
     return NextResponse.json({
       error: rewardSchemaMissing(items.error.message) ? '商品交換用テーブルが未作成です。SQLを実行してください。' : items.error.message,
@@ -47,6 +55,8 @@ export async function GET(request: Request) {
       cost_points: Number(row.cost_points || 0),
       display_order: Number(row.display_order || 0),
       stock_note: text(row.stock_note),
+      item_code: text(row.item_code),
+      image_url: text(row.image_url),
     })),
   });
 }

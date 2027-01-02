@@ -54,7 +54,7 @@ export default function GuardianLoginPage() {
             6桁コード
             <input value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" className="mt-1 w-full rounded-2xl border border-slate-200 bg-slate-50 p-3 font-mono text-sm tracking-[0.4em]" />
           </label>
-          <button type="submit" disabled={busy} className="w-full rounded-2xl bg-sky-600 py-3 text-sm font-black text-white disabled:opacity-60">ログイン</button>
+          <button type="submit" disabled={busy} className="w-full rounded-2xl bg-emerald-600 py-3 text-sm font-black text-white hover:bg-emerald-700 disabled:opacity-60">ログイン</button>
         </form>
         <a href="/" className="block text-center text-xs font-bold text-slate-500">生徒・教師のログインへ戻る</a>
       </div>
