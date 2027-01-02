@@ -12,6 +12,7 @@ import {
   type PointCsvCategory,
 } from '@/lib/attendanceLogic';
 import { kioskSchemaMissing } from '@/lib/kioskAuth';
+import { notifyGuardiansOfAttendance } from '@/lib/webPush';
 
 export type AttendanceStudent = {
   id: string;
@@ -122,6 +123,7 @@ export async function recordAttendance(
     source: 'qr' | 'manual';
     kioskDeviceId?: string | null;
     staffId?: string | null;
+    notifyGuardians?: boolean;
   },
 ): Promise<AttendanceRecordResult> {
   const loaded = await loadAttendanceStudent(admin, input.studentId);
@@ -171,6 +173,20 @@ export async function recordAttendance(
   });
   if (inserted.error) {
     return { status: 'rejected', error: inserted.error.message, httpStatus: kioskSchemaMissing(inserted.error.message) ? 503 : 500 };
+  }
+
+  if (input.notifyGuardians !== false) {
+    try {
+      await notifyGuardiansOfAttendance(admin, {
+        studentId: student.id,
+        studentName: student.name,
+        branchName: student.branch_id,
+        eventType: decided.eventType,
+        scannedAt,
+      });
+    } catch {
+      // Attendance recording must succeed even if guardian push fails.
+    }
   }
 
   let awardedPoints = 0;

@@ -11,7 +11,7 @@ function text(value: unknown): string {
 export async function POST(request: Request) {
   const auth = await requireAttendanceStaff(request);
   if ('error' in auth) return auth.error;
-  let body: { studentId?: unknown };
+  let body: { studentId?: unknown; notifyGuardians?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -32,6 +32,7 @@ export async function POST(request: Request) {
     source: 'manual',
     kioskDeviceId: null,
     staffId: auth.callerId,
+    notifyGuardians: body.notifyGuardians !== false,
   });
   if (recorded.status === 'rejected') {
     return NextResponse.json({ error: schemaErrorMessage(recorded.error) }, { status: recorded.httpStatus });

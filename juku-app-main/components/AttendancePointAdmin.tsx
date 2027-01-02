@@ -61,6 +61,7 @@ export default function AttendancePointAdmin({ role, campus }: { role: StaffRole
   const [logQuery, setLogQuery] = useState('');
   const [logs, setLogs] = useState<Array<{ id: string; student_id: string; student_name: string; event_type: string; scanned_at: string; source: string }>>([]);
   const [manualId, setManualId] = useState('');
+  const [notifyGuardians, setNotifyGuardians] = useState(true);
 
   const [roster, setRoster] = useState<Array<{ id: string; name: string; grade: string; branch_id: string; balance: number }>>([]);
   const [rosterQuery, setRosterQuery] = useState('');
@@ -201,10 +202,14 @@ export default function AttendancePointAdmin({ role, campus }: { role: StaffRole
           </div>
           <div className="flex flex-wrap gap-2">
             <input value={manualId} onChange={(event) => setManualId(event.target.value)} placeholder="代理打刻する独自ID" className="rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
+            <label className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-black">
+              <input type="checkbox" checked={notifyGuardians} onChange={(event) => setNotifyGuardians(event.target.checked)} />
+              保護者にプッシュ通知を送る
+            </label>
             <button
               type="button"
               onClick={() => {
-                void staffFetch('/api/admin/attendance/manual', { method: 'POST', body: JSON.stringify({ studentId: manualId }) })
+                void staffFetch('/api/admin/attendance/manual', { method: 'POST', body: JSON.stringify({ studentId: manualId, notifyGuardians }) })
                   .then(() => { setNotice('代理打刻しました。'); return loadLogs(); })
                   .catch((manualError) => setError(manualError.message));
               }}
