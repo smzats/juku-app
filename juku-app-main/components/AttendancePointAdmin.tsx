@@ -36,6 +36,23 @@ function formatSeen(value: string | null): string {
   return date.toLocaleString('ja-JP');
 }
 
+function formatIssuedAt(value: string): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Tokyo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const pick = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value || '';
+  return `${pick('year')}/${pick('month')}/${pick('day')} ${pick('hour')}:${pick('minute')}`;
+}
+
 function monthJstNow(): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Tokyo',
@@ -103,7 +120,7 @@ export default function AttendancePointAdmin({ role, campus }: { role: StaffRole
   const [preview, setPreview] = useState<{ insert_count: number; skip_count: number; error_count: number; total_delta: number; rows: Array<{ rowNumber: number; studentId: string; action: string; error?: string; delta: number }> } | null>(null);
   const [batches, setBatches] = useState<Array<{ id: string; filename: string; row_count: number; total_delta: number; created_at: string }>>([]);
 
-  const [devices, setDevices] = useState<Array<{ id: string; branch_id: string; device_name: string; is_active: boolean; last_seen_at: string | null }>>([]);
+  const [devices, setDevices] = useState<Array<{ id: string; branch_id: string; device_name: string; is_active: boolean; last_seen_at: string | null; created_at: string }>>([]);
   const [deviceName, setDeviceName] = useState('受付1号機');
   const [issuedToken, setIssuedToken] = useState('');
 
@@ -210,7 +227,7 @@ export default function AttendancePointAdmin({ role, campus }: { role: StaffRole
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         {(['logs', 'points', 'csv', 'kiosk', 'rewards', 'rewardItems'] as const).map((item) => (
-          <button key={item} type="button" onClick={() => setTab(item)} className={tab === item ? 'rounded-2xl bg-sky-600 px-3 py-2 text-xs font-black text-white' : 'rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-black'}>
+          <button key={item} type="button" onClick={() => { setTab(item); setNotice(''); setIssuedToken(''); }} className={tab === item ? 'rounded-2xl bg-sky-600 px-3 py-2 text-xs font-black text-white' : 'rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-black'}>
             {item === 'logs' ? '出退ログ' : item === 'points' ? 'ポイント個別入力' : item === 'csv' ? 'ポイントCSV一括' : item === 'kiosk' ? '受付端末管理' : item === 'rewards' ? '交換申請管理' : '商品マスタ'}
           </button>
         ))}
@@ -401,9 +418,12 @@ export default function AttendancePointAdmin({ role, campus }: { role: StaffRole
             <button
               type="button"
               onClick={() => {
+                const issueBranch = role === 'teacher' ? campus : (branchId === 'ALL' ? '本川越校' : branchId);
+                const duplicate = devices.some((device) => device.is_active && device.branch_id === issueBranch && device.device_name === deviceName);
+                if (duplicate && !window.confirm(`同じ校舎に有効な「${deviceName}」が既にあります。このまま発行しますか？`)) return;
                 void staffFetch<{ token: string }>('/api/admin/kiosk-devices', {
                   method: 'POST',
-                  body: JSON.stringify({ branchId: role === 'teacher' ? campus : (branchId === 'ALL' ? '本川越校' : branchId), deviceName }),
+                  body: JSON.stringify({ branchId: issueBranch, deviceName }),
                 }).then((payload) => { setIssuedToken(payload.token); setNotice('端末トークンを発行しました。この画面で1回だけ表示します。'); return loadDevices(); })
                   .catch((issueError) => setError(issueError.message));
               }}
@@ -424,19 +444,59 @@ export default function AttendancePointAdmin({ role, campus }: { role: StaffRole
               <div key={device.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-50 px-3 py-3 text-xs font-bold">
                 <div>
                   <p className="text-sm font-black">{device.device_name}</p>
-                  <p>{device.branch_id} / {device.is_active ? '有効' : '失効'} / 最終通信 {formatSeen(device.last_seen_at)}</p>
+                  <p className="mt-1 flex flex-wrap items-center gap-2">
+                    <span className={device.is_active ? 'rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800' : 'rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-black text-slate-600'}>
+                      {device.is_active ? '有効' : '失効済み'}
+                    </span>
+                    <span>{device.branch_id} / 最終通信 {formatSeen(device.last_seen_at)}</span>
+                  </p>
+                  <p className="mt-1 text-[10px] font-bold text-slate-500">発行 {formatIssuedAt(device.created_at)}</p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void staffFetch(`/api/admin/kiosk-devices/${device.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !device.is_active }) })
-                      .then(() => loadDevices())
-                      .catch((patchError) => setError(patchError.message));
-                  }}
-                  className="rounded-xl border border-slate-200 px-3 py-1 text-[11px] font-black"
-                >
-                  {device.is_active ? '失効する' : '有効に戻す'}
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  {device.is_active ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!window.confirm(`「${device.device_name}」を失効しますか？`)) return;
+                        void staffFetch<{ device: { is_active: boolean } }>(`/api/admin/kiosk-devices/${device.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: false }) })
+                          .then((payload) => {
+                            if (payload.device?.is_active) throw new Error('失効を反映できませんでした。');
+                            return loadDevices();
+                          })
+                          .catch((patchError) => setError(patchError.message));
+                      }}
+                      className="rounded-xl border border-slate-200 px-3 py-1 text-[11px] font-black"
+                    >
+                      失効する
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void staffFetch(`/api/admin/kiosk-devices/${device.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: true }) })
+                            .then(() => loadDevices())
+                            .catch((patchError) => setError(patchError.message));
+                        }}
+                        className="rounded-xl border border-slate-200 px-3 py-1 text-[11px] font-black"
+                      >
+                        有効に戻す
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!window.confirm(`失効済みの「${device.device_name}」を削除しますか？過去の出退ログは残ります。`)) return;
+                          void staffFetch(`/api/admin/kiosk/devices/${device.id}`, { method: 'DELETE' })
+                            .then(() => loadDevices())
+                            .catch((deleteError) => setError(deleteError.message));
+                        }}
+                        className="rounded-xl border border-red-200 px-3 py-1 text-[11px] font-black text-red-700"
+                      >
+                        削除
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -551,10 +611,6 @@ export default function AttendancePointAdmin({ role, campus }: { role: StaffRole
               <label className="block text-[11px] font-black text-slate-600">
                 表示順（小さい順）
                 <input value={itemOrder} onChange={(event) => setItemOrder(event.target.value)} placeholder="表示順" className="mt-1 w-full rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
-              </label>
-              <label className="block text-[11px] font-black text-slate-600">
-                在庫メモ
-                <input value={itemStock} onChange={(event) => setItemStock(event.target.value)} placeholder="在庫メモ" className="mt-1 w-full rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold" />
               </label>
               <label className="block text-[11px] font-black text-slate-600">
                 商品コード（任意・例：G-001）

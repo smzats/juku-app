@@ -37,17 +37,19 @@ export async function PATCH(request: Request, context: { params: { id: string } 
   const updated = await auth.admin.from('kiosk_devices').update({
     is_active: isActive,
     revoked_at: isActive ? null : new Date().toISOString(),
-  }).eq('id', id).select('id,branch_id,device_name,is_active,revoked_at,last_seen_at').limit(1);
+  }).eq('id', id).select('id,branch_id,device_name,is_active,revoked_at,last_seen_at,created_at').limit(1);
   if (updated.error) return NextResponse.json({ error: updated.error.message }, { status: 500 });
   const next = updated.data?.[0];
+  if (!next?.id) return NextResponse.json({ error: '端末の状態を更新できませんでした。' }, { status: 500 });
   return NextResponse.json({
     device: {
-      id: text(next?.id),
-      branch_id: text(next?.branch_id),
-      device_name: text(next?.device_name),
-      is_active: next?.is_active === true && !next?.revoked_at,
-      revoked_at: text(next?.revoked_at) || null,
-      last_seen_at: text(next?.last_seen_at) || null,
+      id: text(next.id),
+      branch_id: text(next.branch_id),
+      device_name: text(next.device_name),
+      is_active: next.is_active === true && !next.revoked_at,
+      revoked_at: text(next.revoked_at) || null,
+      last_seen_at: text(next.last_seen_at) || null,
+      created_at: text(next.created_at),
     },
   });
 }
