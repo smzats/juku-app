@@ -8,7 +8,12 @@ export type MergeTemplate = {
   body: string;
   audience: MergeAudience;
   joinSeparator: string;
+  removeEmptyTagLines?: boolean;
   updatedAt: string;
+};
+
+export type ExpandMergeOptions = {
+  removeEmptyTagLines?: boolean;
 };
 
 export type ParsedMergeCsv = {
@@ -121,7 +126,13 @@ export function columnsUsedByBody(body: string): string[] {
   return columns;
 }
 
-export function expandMergeBody(body: string, row: Record<string, string>, joinSeparator: string): string {
+const MERGE_TAG_PATTERN = /\{\{[^{}]+\}\}/g;
+
+function isBlankMergeText(value: string): boolean {
+  return value.replace(/[ \t\u3000]/g, '') === '';
+}
+
+function expandMergeTags(body: string, row: Record<string, string>, joinSeparator: string): string {
   return body.replace(/\{\{([^{}]+)\}\}/g, (all, rawTag: string) => {
     const tag = String(rawTag || '').trim();
     if (tag.startsWith('join:')) {
@@ -132,6 +143,44 @@ export function expandMergeBody(body: string, row: Record<string, string>, joinS
     }
     return Object.prototype.hasOwnProperty.call(row, tag) ? String(row[tag]) : `{{${tag}}}`;
   });
+}
+
+function shouldRemoveEmptyTagLine(originalLine: string, expandedLine: string): boolean {
+  const tags = originalLine.match(MERGE_TAG_PATTERN) || [];
+  if (tags.length === 0) return false;
+  if (leftoverMergeTags(expandedLine).length > 0) return false;
+  const lineWithoutTags = originalLine.replace(MERGE_TAG_PATTERN, '');
+  if (!isBlankMergeText(lineWithoutTags)) return false;
+  return isBlankMergeText(expandedLine);
+}
+
+function compactEmptyTagLines(body: string, row: Record<string, string>, joinSeparator: string): string {
+  const newline = body.includes('\r\n') ? '\r\n' : '\n';
+  const kept: string[] = [];
+  for (const line of body.split(/\r\n|\n|\r/)) {
+    const expandedLine = expandMergeTags(line, row, joinSeparator);
+    if (shouldRemoveEmptyTagLine(line, expandedLine)) continue;
+    kept.push(expandedLine);
+  }
+  return kept.join(newline);
+}
+
+export function expandMergeBody(
+  body: string,
+  row: Record<string, string>,
+  joinSeparator: string,
+  options?: ExpandMergeOptions,
+): string {
+  if (options?.removeEmptyTagLines === true) {
+    return compactEmptyTagLines(body, row, joinSeparator);
+  }
+  return expandMergeTags(body, row, joinSeparator);
+}
+
+export function normalizeRemoveEmptyTagLines(value: unknown): boolean | null {
+  if (value == null) return true;
+  if (typeof value === 'boolean') return value;
+  return null;
 }
 
 export function leftoverMergeTags(body: string): string[] {
@@ -156,7 +205,8 @@ export function parseStoredTemplates(raw: unknown): MergeTemplate[] {
     const id = text(row.id);
     const name = text(row.name);
     const body = row.body == null ? '' : String(row.body);
-    if (!id || !name || seen.has(id) || !isMergeAudience(row.audience)) continue;
+    const removeEmptyTagLines = normalizeRemoveEmptyTagLines(row.removeEmptyTagLines);
+    if (!id || !name || seen.has(id) || !isMergeAudience(row.audience) || removeEmptyTagLines == null) continue;
     seen.add(id);
     templates.push({
       id,
@@ -164,6 +214,7 @@ export function parseStoredTemplates(raw: unknown): MergeTemplate[] {
       body,
       audience: row.audience,
       joinSeparator: text(row.joinSeparator) || '、',
+      removeEmptyTagLines,
       updatedAt: text(row.updatedAt) || new Date().toISOString(),
     });
   }
@@ -186,6 +237,10 @@ export function parseTemplateJson(raw: string): { templates: MergeTemplate[]; er
       if (!id) continue;
       if (ids.has(id)) return { templates: [], error: '定型JSONに重複したIDがあります。' };
       ids.add(id);
+      const flag = (item as Record<string, unknown>).removeEmptyTagLines;
+      if (normalizeRemoveEmptyTagLines(flag) == null) {
+        return { templates: [], error: '定型JSONの空欄行設定を確認してください。' };
+      }
     }
     const templates = parseStoredTemplates(list);
     if (templates.length === 0) return { templates: [], error: '読み込める定型がありません。' };

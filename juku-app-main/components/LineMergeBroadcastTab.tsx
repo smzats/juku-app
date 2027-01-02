@@ -124,6 +124,7 @@ export default function LineMergeBroadcastTab({
   const [audience, setAudience] = useState<MergeAudience>('both');
   const [body, setBody] = useState('');
   const [joinSeparator, setJoinSeparator] = useState('、');
+  const [removeEmptyTagLines, setRemoveEmptyTagLines] = useState(true);
   const [joinColumns, setJoinColumns] = useState<string[]>([]);
   const [templates, setTemplates] = useState<MergeTemplate[]>([]);
   const [templateName, setTemplateName] = useState('');
@@ -174,7 +175,7 @@ export default function LineMergeBroadcastTab({
       if (skippedEmpty) return [];
       const studentId = text(row[MERGE_CSV_ID_HEADER]);
       const student = studentMap.get(studentId);
-      const expanded = expandMergeBody(body, row, joinSeparator);
+      const expanded = expandMergeBody(body, row, joinSeparator, { removeEmptyTagLines });
       const destinations: string[] = [];
       if (student && (audience === 'student' || audience === 'both') && student.student_contact_ids.length > 0) destinations.push('生徒');
       if (student && (audience === 'guardian' || audience === 'both') && student.guardian_contact_ids.length > 0) destinations.push('保護者');
@@ -188,7 +189,7 @@ export default function LineMergeBroadcastTab({
         skippedEmpty: false,
       }];
     });
-  }, [audience, body, csvRows, headers, joinSeparator, skipEmpty, studentMap]);
+  }, [audience, body, csvRows, headers, joinSeparator, removeEmptyTagLines, skipEmpty, studentMap]);
 
   const sendJobs = useMemo(() => {
     const jobs: SendJob[] = [];
@@ -305,11 +306,11 @@ export default function LineMergeBroadcastTab({
     if (overwrite && selectedTemplateId) {
       const index = next.findIndex((item) => item.id === selectedTemplateId);
       if (index >= 0) {
-        next[index] = { ...next[index], name, body, audience, joinSeparator, updatedAt: now };
+        next[index] = { ...next[index], name, body, audience, joinSeparator, removeEmptyTagLines, updatedAt: now };
       }
     } else {
       const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-      next.unshift({ id, name, body, audience, joinSeparator, updatedAt: now });
+      next.unshift({ id, name, body, audience, joinSeparator, removeEmptyTagLines, updatedAt: now });
       setSelectedTemplateId(id);
     }
     setTemplates(next);
@@ -324,6 +325,7 @@ export default function LineMergeBroadcastTab({
     setBody(found.body);
     setAudience(found.audience);
     setJoinSeparator(found.joinSeparator);
+    setRemoveEmptyTagLines(found.removeEmptyTagLines !== false);
   };
 
   const deleteTemplate = () => {
@@ -498,6 +500,18 @@ export default function LineMergeBroadcastTab({
           placeholder="例: {{氏名}}さん、{{join:第1講座,第2講座,第3講座}} の持ち物は {{持ち物}} です。"
           className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-xs font-bold"
         />
+        <label className="flex items-start gap-2 text-xs font-bold text-slate-600">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={removeEmptyTagLines}
+            onChange={(event) => setRemoveEmptyTagLines(event.target.checked)}
+          />
+          <span>
+            差し込みタグがすべて空欄だった行を自動で詰める
+            <span className="mt-0.5 block text-[11px] font-bold text-slate-500">※タグのない空行や、固定文字を含む行は消えません</span>
+          </span>
+        </label>
         <div className="flex flex-wrap gap-2">
           {headers.map((header) => (
             <button key={header} type="button" onClick={() => insertAtCursor(`{{${header}}}`)} className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-black text-slate-700">
