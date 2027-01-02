@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import ContactAvatar from '@/components/ContactAvatar';
 import LineArchiveTab from '@/components/LineArchiveTab';
 import LineBroadcastTab from '@/components/LineBroadcastTab';
+import LineMergeBroadcastTab from '@/components/LineMergeBroadcastTab';
 import LineTalkText from '@/components/LineTalkText';
 import { LINE_GRADE_FILTERS, LINE_STATUS_VALUES, type LineKindValue } from '@/lib/lineContactMeta';
 import { supabase } from '@/lib/supabase';
@@ -44,12 +45,13 @@ type TimelineItem = {
   created_at: string;
 };
 
-type StaffTab = 'list' | 'chat' | 'broadcast' | 'archive';
+type StaffTab = 'list' | 'chat' | 'broadcast' | 'merge' | 'archive';
 
 const TABS: Array<{ id: StaffTab; label: string }> = [
   { id: 'list', label: '友だちリスト' },
   { id: 'chat', label: '1:1チャット' },
   { id: 'broadcast', label: '一斉配信' },
+  { id: 'merge', label: 'CSV差し込み配信' },
 ];
 
 function text(value: unknown): string {
@@ -79,6 +81,11 @@ function tabClass(id: StaffTab, active: boolean): string {
     return active
       ? 'rounded-2xl bg-amber-500 px-4 py-2 text-xs font-black text-white'
       : 'rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-black text-amber-700';
+  }
+  if (id === 'merge') {
+    return active
+      ? 'rounded-2xl bg-violet-600 px-4 py-2 text-xs font-black text-white'
+      : 'rounded-2xl border border-violet-200 bg-violet-50 px-4 py-2 text-xs font-black text-violet-700';
   }
   return active
     ? 'rounded-2xl bg-indigo-600 px-4 py-2 text-xs font-black text-white'
@@ -113,7 +120,7 @@ export default function LineContactAdmin({
 
   useEffect(() => {
     const lineTab = new URLSearchParams(window.location.search).get('lineTab');
-    if (lineTab === 'chat' || lineTab === 'broadcast' || lineTab === 'list' || lineTab === 'archive') setTab(lineTab);
+    if (lineTab === 'chat' || lineTab === 'broadcast' || lineTab === 'merge' || lineTab === 'list' || lineTab === 'archive') setTab(lineTab);
   }, []);
 
   const changeTab = (next: StaffTab) => {
@@ -431,6 +438,10 @@ export default function LineContactAdmin({
 
       {tab === 'broadcast' && (
         <LineBroadcastTab role={role} viewerCampus={viewerCampus} />
+      )}
+
+      {tab === 'merge' && (
+        <LineMergeBroadcastTab role={role} viewerCampus={viewerCampus} />
       )}
 
       {tab === 'archive' && role === 'admin' && (
